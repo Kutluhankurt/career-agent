@@ -249,6 +249,10 @@ export interface JobPosting {
   location: string;
   posted: string | null;
   open_here: boolean;
+  mode?: "remote" | "hybrid" | "onsite" | "not_remote" | null;  // only what the site states
+  types?: string[];
+  levels?: string[];
+  pay?: { min: number; max: number; currency: string; period: string } | string | null;
   text: string;
 }
 export interface JobSearch {

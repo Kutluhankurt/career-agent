@@ -704,7 +704,7 @@ export function createMockApi(opts: MockOptions = {}) {
       });
       return { end, days };
     }
-    const sampleJob = { id: "j1", source: "Himalayas", url: "https://example.com/j1", title: "Test Engineer", company: "Acme", location: "Worldwide", posted: dateKey(now()), open_here: true, text: "- Python" };
+    const sampleJob = { id: "j1", source: "Himalayas", url: "https://example.com/j1", title: "Test Engineer", company: "Acme", location: "Worldwide", posted: dateKey(now()), open_here: true, mode: "remote", types: ["full_time"], levels: ["mid"], pay: { min: 60000, max: 80000, currency: "USD", period: "year" }, text: "- Python" };
     if (path === "/jobs" && method === "GET") return { jobs: [sampleJob], failed: [] };
     if (path === "/job/link" && method === "POST") return sampleJob;
     if (path === "/job/record") {

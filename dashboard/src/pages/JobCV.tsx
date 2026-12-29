@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { useJob } from "../api/hooks";
 import type { JobPosting } from "../api/types";
 import type { AnswerValues, PostingQuestion, Prepared, QuestionField } from "../engine";
+import { JobTags } from "../components/JobTags";
 import { Page } from "../components/ui";
 import { useLang } from "../lib/locale";
 import { JobPicker } from "./JobPicker";
@@ -71,7 +72,7 @@ export default function JobCV() {
     );
 
   const jobLink = state.job && <a className="cal-link" href={state.job.url} target="_blank" rel="noopener">{t("İlana git", "Go to posting")} ({state.job.source}) ›</a>;
-  const jobName = state.job?.title || t("Yapıştırdığın ilan", "The posting you pasted");
+  const jobName = state.job?.title || (state.job ? t(`${state.job.source} ilanı`, `Posting on ${state.job.source}`) : t("Yapıştırdığın ilan", "The posting you pasted"));
   const about = (
     <div className="job-about in">
       <div className="grow">
@@ -87,6 +88,7 @@ export default function JobCV() {
     return (
       <Page eyebrow={t("Bu ilan için CV hazırlıyorum", "Preparing a CV for this posting")} title={jobName}>
         <p className="meta in">{[state.job?.company, state.job?.location].filter(Boolean).join(" · ")}{(state.job?.company || state.job?.location) && jobLink ? " · " : ""}{jobLink}</p>
+        {state.job && <JobTags job={state.job} />}
         <section className="card in job job-intro">
           {result.matched.length > 0 && <p><b>{t("İlanın istediklerinden sende olanlar:", "What it asks for and you have:")}</b> {result.matched.join(", ")}</p>}
           {result.missing.length > 0 && <p className="muted"><b>{t("Kaydında olmayanlar:", "Not in your records:")}</b> {result.missing.join(", ")}</p>}

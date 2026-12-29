@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { useCareerRecord, useJobLink, useJobSearch, useProfile } from "../api/hooks";
 import type { JobPosting } from "../api/types";
 import { EmptyState, Page, Skeleton } from "../components/ui";
+import { JobTags } from "../components/JobTags";
 import { useToast } from "../components/Toast";
 import { rankPostings } from "../engine";
 import { bookmarklet, postingFromHash } from "../lib/bookmarklet";
@@ -23,6 +24,7 @@ function JobCard({ job, onPick, pending }: { job: RankedJob; onPick: () => void;
       <div className="grow">
         <h3>{job.title}</h3>
         <p className="meta">{[job.company, job.location, posted].filter(Boolean).join(" · ")}</p>
+        <JobTags job={job} />
         {matched.length > 0 && <p className="job-skillline"><b>{t("Sende var:", "You have:")}</b> {matched.slice(0, 6).join(", ")}</p>}
         {missing.length > 0 && <p className="job-skillline muted"><b>{t("Kaydında yok:", "Not in your records:")}</b> {missing.slice(0, 5).join(", ")}</p>}
       </div>

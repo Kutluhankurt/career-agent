@@ -28,6 +28,19 @@ describe("bookmarklet", () => {
     expect(job?.text).toContain("We build");
     expect(job?.text).not.toContain("Nurse");
   });
+  it("names the open job on a job list, not the list", () => {
+    history.replaceState(null, "", "/jobs/search/?currentJobId=42");
+    const job = press(`<h1>İş İlanları</h1><ul><li><a href="/jobs/view/9/">Nurse</a></li></ul>
+      <main><p>Clinic list</p><div><div><a href="https://www.linkedin.com/company/acme/"><img></a><a href="https://www.linkedin.com/company/acme/">Acme</a></div>
+      <a href="/jobs/view/42/?x=1">Test Automation Engineer</a><div><h2>İş ilanı hakkında</h2><div>${LONG.repeat(2)}</div></div></div></main>`);
+    history.replaceState(null, "", "/");
+    expect([job?.title, job?.company]).toEqual(["Test Automation Engineer", "Acme"]);
+    expect(job?.text).not.toContain("Clinic");
+  });
+  it("shows no name rather than the name of the list", () => {
+    const old = `#ilan=${encodeURIComponent(JSON.stringify({ title: "İş İlanları", url: "https://www.linkedin.com/jobs/", text: "x" }))}`;
+    expect(postingFromHash(old)?.title).toBe("");
+  });
   it("opens nothing when there is no posting", () => expect(press("<p>Hi</p>")).toBeNull());
   it("refuses unsafe or broken addresses", () => {
     const hash = (v: unknown) => `#ilan=${encodeURIComponent(JSON.stringify(v))}`;

@@ -501,3 +501,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; fo
 .job-intro summary { cursor: pointer; font-size: 14px; color: var(--blue-text); }
 .job-text { white-space: pre-line; max-height: 320px; overflow: auto; margin-top: 12px; font-size: 14px; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .job-about { flex-direction: column; align-items: flex-start; gap: 6px; } }
+.job-tags { gap: 6px; margin: 10px 0 2px; }
+.job-tags .tagc { font-size: 13px; padding: 3px 10px; }
+.job-tags .job-mode { font-weight: 600; }

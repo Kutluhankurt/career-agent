@@ -111,31 +111,75 @@ def _open_to(country: str, name: str):
     return lambda location: bool(pattern.search(location))
 
 
-def _himalayas(d: dict, _open) -> list[dict]:
-    # Asked per country, so every result accepts applicants from it.
-    return [_job("Himalayas", j["applicationLink"], j["title"], j["companyName"], _countries(j["locationRestrictions"]),
-                 j["pubDate"], j["description"], True) for j in d["jobs"]]
+# What a posting says about the work itself. Only what the site states is kept; nothing is guessed.
+_TYPES = {"fulltime": "full_time", "parttime": "part_time", "contract": "contract", "contractor": "contract", "freelance": "freelance",
+          "internship": "internship", "intern": "internship", "temporary": "temporary", "fulltimepermanent": "full_time"}
+_LEVELS = {"entrylevel": "entry", "junior": "entry", "midlevel": "mid", "midweight": "mid", "senior": "senior", "manager": "manager",
+           "director": "director", "executive": "executive"}
+_PERIODS = {"annual": "year", "yearly": "year", "year": "year", "monthly": "month", "month": "month", "weekly": "week", "week": "week",
+            "daily": "day", "day": "day", "hourly": "hour", "hour": "hour"}
+_HYBRID = re.compile(r"#li-hybrid|\bhybrid(?:es|er|en|e)?[ -](?:work\w*|role|position|model\w*|schedule|set-?up|office|arbeit\w*)|\bhibrit çalış", re.I)
+_ONSITE = re.compile(r"#li-onsite", re.I)
+
+
+def _known(table: dict[str, str], values: Any) -> list[str]:
+    values = values if isinstance(values, list) else [values]
+    return list(dict.fromkeys(table[k] for v in values if (k := re.sub(r"[^a-z]", "", str(v or "").lower())) in table))
+
+
+def _pay(low: Any, high: Any, currency: Any, period: Any) -> dict | None:
+    try:
+        low, high = float(low or 0), float(high or 0)
+    except (TypeError, ValueError):
+        return None
+    span = _PERIODS.get(str(period or "").lower())
+    if max(low, high) <= 0 or not span or not re.fullmatch(r"[A-Z]{3}", str(currency or "")):
+        return None
+    return {"min": low or high, "max": high or low, "currency": currency, "period": span}
+
+
+def _about(job: dict, mode: str | None, kind: Any = None, level: Any = None, pay: dict | str | None = None) -> dict:
+    """Adds `mode` (remote, hybrid, onsite, not_remote), `types`, `levels` and `pay` to a posting."""
+    said = f"{job['location']}\n{job['text']}"
+    if _HYBRID.search(said) or re.search(r"\bhybrid\b", job["location"], re.I):
+        mode = "hybrid"
+    elif _ONSITE.search(said):
+        mode = "onsite"
+    elif mode is None and re.search(r"\bremote\b", job["location"], re.I):
+        mode = "remote"
+    return {**job, "mode": mode, "types": _known(_TYPES, kind), "levels": _known(_LEVELS, level), "pay": pay or None}
+
+
+def _himalayas(d: dict, open_) -> list[dict]:
+    # Asked per country, so every result accepts applicants from it; that country is named first. Remote jobs only, like the next three.
+    return [_about(_job("Himalayas", j["applicationLink"], j["title"], j["companyName"], _countries(sorted(j["locationRestrictions"], key=lambda n: not open_(n))),
+                        j["pubDate"], j["description"], True),
+                   "remote", j.get("employmentType"), j.get("seniority"),
+                   _pay(j.get("minSalary"), j.get("maxSalary"), j.get("currency"), j.get("salaryPeriod"))) for j in d["jobs"]]
 
 
 def _remotive(d: dict, open_) -> list[dict]:
-    return [_job("Remotive", j["url"], j["title"], j["company_name"], j["candidate_required_location"], j["publication_date"], j["description"],
-                 open_(j["candidate_required_location"])) for j in d["jobs"]]
+    return [_about(_job("Remotive", j["url"], j["title"], j["company_name"], j["candidate_required_location"], j["publication_date"], j["description"],
+                        open_(j["candidate_required_location"])),
+                   "remote", j.get("job_type"), None, str(j.get("salary") or "").strip()[:60]) for j in d["jobs"]]
 
 
 def _jobicy(d: dict, open_) -> list[dict]:
-    return [_job("Jobicy", j["url"], j["jobTitle"], j["companyName"], j["jobGeo"], j["pubDate"], j["jobDescription"], open_(j["jobGeo"]))
-            for j in d["jobs"]]
+    return [_about(_job("Jobicy", j["url"], j["jobTitle"], j["companyName"], j["jobGeo"], j["pubDate"], j["jobDescription"], open_(j["jobGeo"])),
+                   "remote", j.get("jobType"), j.get("jobLevel"),
+                   _pay(j.get("salaryMin"), j.get("salaryMax"), j.get("salaryCurrency"), j.get("salaryPeriod"))) for j in d["jobs"]]
 
 
 def _remoteok(d: list, open_) -> list[dict]:
-    return [_job("Remote OK", j["url"], j["position"], j["company"], j.get("location") or "", j["epoch"], j["description"],
-                 open_(j.get("location") or "")) for j in d if "position" in j]
+    return [_about(_job("Remote OK", j["url"], j["position"], j["company"], j.get("location") or "", j["epoch"], j["description"],
+                        open_(j.get("location") or "")),
+                   "remote", None, None, _pay(j.get("salary_min"), j.get("salary_max"), "USD", "year")) for j in d if "position" in j]
 
 
 def _arbeitnow(d: dict, open_) -> list[dict]:
-    # A German job board that names cities only.
-    return [_job("Arbeitnow", j["url"], j["title"], j["company_name"], j["location"] + (" · Remote" if j["remote"] else ""), j["created_at"],
-                 j["description"], open_("Germany")) for j in d["data"]]
+    # A German job board that names cities only, and says no more than "remote" or not.
+    return [_about(_job("Arbeitnow", j["url"], j["title"], j["company_name"], j["location"], j["created_at"], j["description"], open_("Germany")),
+                   "remote" if j["remote"] else "not_remote", j.get("job_types")) for j in d["data"]]
 
 
 def feeds(query: str, country: str) -> list[tuple[str, str, Any]]:
@@ -258,8 +302,8 @@ def from_link(url: str) -> dict:
     board = re.match(r"https://(?:job-)?boards\.(?:eu\.)?greenhouse\.io/([\w-]+)/jobs/(\d+)", url)
     if board:
         j = json.loads(_fetch(f"https://boards-api.greenhouse.io/v1/boards/{board[1]}/jobs/{board[2]}"))
-        return _job("Greenhouse", url, j["title"], j.get("company_name") or board[1], (j.get("location") or {}).get("name", ""),
-                    j.get("updated_at"), unescape(j["content"]), True)
+        return _about(_job("Greenhouse", url, j["title"], j.get("company_name") or board[1], (j.get("location") or {}).get("name", ""),
+                           j.get("updated_at"), unescape(j["content"]), True), None)
     page = _fetch(url)
     for block in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", page, re.S | re.I):
         try:
@@ -271,6 +315,9 @@ def from_link(url: str) -> dict:
             job = _job(urlsplit(url).hostname or "", url, str(found.get("title") or ""), str(org.get("name") or "") if isinstance(org, dict) else str(org or ""),
                        "", found.get("datePosted"), str(found["description"]), True)
             if len(job["text"]) > 200:
-                return job
+                salary = found.get("baseSalary") if isinstance(found.get("baseSalary"), dict) else {}
+                value = salary.get("value") if isinstance(salary.get("value"), dict) else {}
+                return _about(job, "remote" if found.get("jobLocationType") == "TELECOMMUTE" else None, found.get("employmentType"), None,
+                              _pay(value.get("minValue") or value.get("value"), value.get("maxValue"), salary.get("currency"), value.get("unitText")))
     raise JobError("Bu sayfada ilan metnini bulamadım. Metni kopyalayıp yapıştır.",
                        "No posting text was found on this page. Copy and paste it.")

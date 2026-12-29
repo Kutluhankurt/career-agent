@@ -42,7 +42,7 @@ Legend: ✅ built and tested · 🟡 built, not verified on that platform/servic
 ## Measured (Linux, this machine)
 
 - Agent at steady state: **0.17 % of one CPU core**, ~75 MB RSS, 101 repositories found, 25 watched.
-- 194 Python tests (unit + integration) and 26 dashboard tests pass; 4 platform smoke tests pass on Linux X11.
+- 291 Python tests (unit + integration) and 62 dashboard tests pass; 4 platform smoke tests pass on Linux X11.
 - Dashboard checked against the real API with seeded data: 7 screens × light/dark × desktop/phone with no console errors, failed API calls or horizontal overflow; review confirm, timeline sheet, CV evidence lines and web onboarding driven in Chrome.
 - Standalone binary (`scripts/build_binary.py`): 54.7 MB, start / status / stop verified.
 

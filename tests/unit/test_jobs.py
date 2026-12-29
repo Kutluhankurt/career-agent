@@ -74,3 +74,30 @@ def test_messages_come_in_both_languages():
     with pytest.raises(jobs.JobError) as exc:
         jobs.from_link("https://www.linkedin.com/jobs/view/1")
     assert "Prepare CV" in exc.value.text("en") and "CV hazırla" in exc.value.text("tr")
+
+
+def test_cards_say_how_the_job_is_done():
+    base = {"applicationLink": "https://h/1", "title": "QA", "companyName": "A", "locationRestrictions": [], "pubDate": 1, "description": "<p>x</p>"}
+    [h] = jobs._himalayas({"jobs": [{**base, "employmentType": "Full Time", "seniority": ["Mid-level", "Senior"], "minSalary": 60000,
+                                     "maxSalary": 80000, "currency": "USD", "salaryPeriod": "annual"}]}, None)
+    assert (h["mode"], h["types"], h["levels"]) == ("remote", ["full_time"], ["mid", "senior"])
+    assert h["pay"] == {"min": 60000, "max": 80000, "currency": "USD", "period": "year"}
+    many = {**base, "locationRestrictions": ["Albania", "Spain", "Italy", "Turkey"]}
+    assert jobs._himalayas({"jobs": [many]}, jobs._open_to("TR", "Turkey"))[0]["location"] == "Turkey +3"
+    [plain] = jobs._himalayas({"jobs": [base]}, None)
+    assert (plain["types"], plain["levels"], plain["pay"]) == ([], [], None)
+    row = {"url": "https://a/1", "title": "QA", "company_name": "A", "location": "Berlin", "created_at": 1, "remote": False, "job_types": ["Full Time"]}
+    modes = [jobs._arbeitnow({"data": [{**row, "description": text}]}, lambda _l: True)[0]["mode"]
+             for text in ("<p>x</p>", "<p>Hybrid work, 2 days</p>", "<p>hybrid cloud</p>", "<p>#LI-Onsite</p>")]
+    assert modes == ["not_remote", "hybrid", "not_remote", "onsite"]
+
+
+def test_a_page_says_how_the_job_is_done(monkeypatch):
+    posting = {"@type": "JobPosting", "title": "Dev", "jobLocationType": "TELECOMMUTE", "employmentType": ["FULL_TIME"], "description": "word " * 60,
+               "baseSalary": {"currency": "EUR", "value": {"minValue": 20, "maxValue": 30, "unitText": "HOUR"}}}
+    monkeypatch.setattr(jobs, "_fetch", lambda _u: f'<script type="application/ld+json">{json.dumps(posting)}</script>')
+    job = jobs.from_link("https://example.com/j")
+    assert (job["mode"], job["types"], job["pay"]["period"]) == ("remote", ["full_time"], "hour")
+    posting.update(baseSalary="secret", jobLocationType=None, employmentType=None)
+    job = jobs.from_link("https://example.com/j")
+    assert (job["mode"], job["types"], job["pay"]) == (None, [], None)

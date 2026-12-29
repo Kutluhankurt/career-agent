@@ -4,7 +4,7 @@
 
 ### Your work, remembered.
 
-**A local-first AI agent that quietly turns your everyday computer work into a living career record and a CV where every line is backed by real evidence.**
+**A local-first AI agent that quietly turns your everyday computer work into a living career record and a CV where every line is backed by real evidence. Then it tailors that CV to the job you want.**
 
 [![CI](https://github.com/Kutluhankurt/career-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Kutluhankurt/career-agent/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -63,11 +63,17 @@ or a project folder all count as that work.
 Projects, skills and achievements grow into a **Career Memory** with a truth state on every
 fact: *observed · inferred · confirmed · rejected*.
 
+**📅 Shows your year at a glance**
+A calendar of the last six months: which days you worked, for how long and on which projects.
+
 </td>
 <td width="50%" valign="top">
 
 **✅ Learns from you**
 A 30-second daily review (`Y` / `E` / `N`) confirms what it understood. Once you've confirmed a pattern, it stops asking.
+
+**📝 Reads your daily report**
+Paste the report you send your manager. Each line becomes CV material you can edit, keep or leave out.
 
 **📄 Proves it**
 A CV in Markdown, Word, PDF or JSON. Hover any line in the dashboard to see what backs it.
@@ -80,11 +86,33 @@ Local SQLite, no account, no cloud. Export, back up or delete everything with on
 </tr>
 </table>
 
-### A CV for one job posting
+## A CV for one job posting
 
-Paste a posting's link, pick one from open job boards, or press the "Prepare CV" bookmark on a posting you have open
-(LinkedIn and Indeed too). Career Agent asks only for what that posting needs and your record lacks, then gives you a CV of
-at most two pages to save as PDF. It never applies for you, and your CV never leaves your computer.
+<img src="docs/images/jobs.png" alt="Job suggestions with work mode, job type, level, pay and matching skills" width="820">
+
+1. **Pick a posting.** Choose a suggestion, paste a link or the text, or press the **Prepare CV** bookmark on a posting
+   you have open. The bookmark is how LinkedIn and Indeed postings work.
+2. **See how you fit.** What the posting asks for, what your record already shows and what is missing.
+3. **Answer a few short questions.** Only about what this posting needs. Answers are kept for the next one, and you can skip them.
+4. **Save the CV as PDF.** At most two pages, with the work that matters for this job first. You upload it yourself:
+   Career Agent never applies for you.
+
+No API key, account or AI is needed: the matching runs in your browser.
+
+<img src="docs/images/job-intro.png" alt="Before the questions: the posting, what you have and what is missing" width="820">
+
+<details>
+<summary><b>Where the suggestions come from, and the bookmark</b></summary>
+
+- Suggestions come from open job feeds: Himalayas, Remotive, Jobicy, Remote OK and Arbeitnow. Four of them list remote jobs
+  only, and Arbeitnow is mostly Germany. For office and hybrid jobs elsewhere, use the LinkedIn and Indeed search links with the bookmark.
+- Cards show remote / hybrid / on-site, job type, level and pay only when the site states them.
+- To add the bookmark, open **Job CV** and drag **Prepare CV** to your bookmarks bar, or copy its code by hand.
+- The bookmark reads only the posting you have open, and only when you press it. Career Agent never fetches LinkedIn or
+  Indeed pages itself. LinkedIn's terms discourage tools that read its pages, so using the bookmark there is your choice;
+  pasting the text always works.
+- It is confirmed on LinkedIn; on Indeed it has only been tried on a sample page.
+</details>
 
 ## A look inside
 
@@ -96,6 +124,12 @@ at most two pages to save as PDF. It never applies for you, and your CV never le
 <tr>
 <td align="center"><sub><b>Timeline</b>: every session, and exactly what it was based on</sub></td>
 <td align="center"><sub><b>CV</b>: point at a line to see what proves it</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/calendar.png" alt="Calendar of active days"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Calendar</b>: when you worked in the last six months, and on what</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/review.png" alt="Review card"></td>
@@ -114,7 +148,7 @@ at most two pages to save as PDF. It never applies for you, and your CV never le
 <img src="docs/images/phone.png" alt="Phone layout" width="240">
 </details>
 
-<sub>Screenshots use the bundled demo data (`scripts/seed_demo.py`).</sub>
+<sub>Screenshots use the bundled demo data (`scripts/seed_demo.py`) and made-up job postings.</sub>
 
 ## Quick start
 
@@ -189,7 +223,7 @@ CAREER_AGENT_HOME=/tmp/demo uv run career dashboard
 | `career analyze --week` · `--month` | what you worked on, skills that grew, achievements, patterns |
 | `career skills` · `projects` · `achievements` · `memory` | Career Memory |
 | `career cv [--format md\|pdf\|docx\|json] [--regenerate]` | your evidence-backed CV |
-| `career dashboard` | local web UI |
+| `career dashboard` | local web UI, including Calendar, daily Report and Job CV |
 | `career config` · `config ai` · `config set section.key value` | settings; which AI helps (assistants on this computer first, API key last) |
 | `career export --format json\|csv\|md` · `import` · `backup` · `restore` | your data, portable |
 | `career autostart on\|off` | start at login |
@@ -236,7 +270,10 @@ Incognito windows, password managers and apps you exclude are stored only as "Pr
 
 When an AI helps, it receives only one session's context packet: titles, file names, commits, counts. Claude Code
 and Codex run headless in an empty temporary folder with no tools, so they can't read or change anything on disk.
-Pick Ollama or "rules only" to keep everything on the machine.
+Pick Ollama or "rules only" to keep everything on the machine. A daily report you paste is also read by the AI you chose.
+
+Looking for jobs sends only your search words and country, and only to Himalayas; the other feeds are downloaded and
+filtered on your computer. Pasting a link opens that page. Your record and your CV are never sent to a job site.
 
 ## 🤝 Help build it
 
@@ -248,7 +285,8 @@ build a whole new collector, you're welcome here. Some places where help would m
 - 🧭 **Wayland support.** Native Wayland windows aren't visible today (GNOME / KDE extensions?).
 - 🧩 **New context sources.** Browser extension, IDE plugins, Jira / GitHub / Linear integrations (optional, never required).
 - 🧠 **Smarter understanding.** Better session rules, achievement detection, skill taxonomy, prompts.
-- 🌍 **Translations.** The UI is English-first; Turkish (and more) is planned.
+- 🌍 **Translations.** Calendar and Job CV speak English and Turkish; the other pages are English only for now.
+- 💼 **Job feeds.** Open, key-free sources with office and hybrid jobs, for any country.
 - 🎨 **Design & UX.** The dashboard aims for calm and simple. Ideas and polish welcome.
 - 📦 **Packaging.** Signed binaries, Homebrew, winget, AUR.
 
@@ -267,7 +305,7 @@ If Career Agent sounds useful to you, a ⭐ helps others find it.
 
 ## Project status
 
-The full plan (Sprints 1–11) is implemented. Linux is tested end-to-end (289 Python + 59 UI tests,
+The full plan (Sprints 1–11) is implemented. Linux is tested end-to-end (291 Python + 62 UI tests,
 platform smoke tests, standalone binary). Windows and macOS collectors are written and covered by CI unit
 tests, but haven't had real-world use yet. See [ROADMAP.md](ROADMAP.md) for the honest checklist.
 
@@ -290,10 +328,10 @@ src/career/
 ├── events/       event model, app-name normalizer, privacy filters
 ├── analysis/     signals, Session Engine, context builder, classifier
 ├── ai/           provider interface: Claude, OpenAI, Gemini, Local; keychain
-├── career/       Career Memory: projects, skills, achievements, review, CV
+├── career/       Career Memory: projects, skills, achievements, review, CV, CV record, job feeds
 ├── server/       FastAPI local API + built dashboard
 └── …             database, config, profile, agent, autostart, data
-dashboard/        React + Vite + TypeScript UI
+dashboard/        React + Vite + TypeScript UI (src/engine matches a posting and prepares the CV)
 ```
 </details>
 
