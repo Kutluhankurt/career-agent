@@ -44,13 +44,26 @@ function OtherSites({ query }: { query: string }) {
   const notFound = t("Bu sayfada ilan metnini bulamadım. İlan metnini seçip düğmeye yeniden bas.", "No posting text was found on this page. Select the text and press the button again.");
   // React refuses javascript: links, so the bookmark's address is set by hand.
   useEffect(() => button.current?.setAttribute("href", bookmarklet(location.origin, notFound)), [notFound]);
+  const copy = () =>
+    navigator.clipboard.writeText(bookmarklet(location.origin, notFound)).then(
+      () => show(t("Kopyalandı. Şimdi yer imine yapıştır.", "Copied. Now paste it into a bookmark.")),
+      () => show(t("Kopyalanamadı. Düğmeyi yer imi çubuğuna sürükle.", "Could not copy. Drag the button to the bookmarks bar.")),
+    );
   return (
     <section className="card in job-sites">
       <h3>{t("LinkedIn, Indeed ve diğer siteler", "LinkedIn, Indeed and other sites")}</h3>
       <ol>
         <li>
           {t("Bu düğmeyi tarayıcının yer imi çubuğuna sürükle (bir kere yeter):", "Drag this button to your bookmarks bar (only once):")}{" "}
-          <a ref={button} className="pill primary job-mark" draggable onClick={(e) => { e.preventDefault(); show(t("Tıklama, yer imi çubuğuna sürükle", "Drag it to the bookmarks bar instead of clicking")); }}>{t("CV hazırla", "Prepare CV")}</a>
+          <a ref={button} className="pill primary job-mark" draggable onAuxClick={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); show(t("Tıklama, yer imi çubuğuna sürükle", "Drag it to the bookmarks bar instead of clicking")); }}>{t("CV hazırla", "Prepare CV")}</a>
+          <details>
+            <summary>{t("Sürükleme olmadı mı? Elle ekle", "Dragging did not work? Add it by hand")}</summary>
+            <ol type="a">
+              <li><button type="button" className="pill" onClick={copy}>{t("Kodu kopyala", "Copy the code")}</button></li>
+              <li>{t("Yer imi çubuğunda boş bir yere sağ tıkla, “Sayfa ekle”yi seç.", "Right-click an empty spot on the bookmarks bar and choose “Add page”.")}</li>
+              <li>{t("Ad olarak “CV hazırla” yaz. URL kutusundakini sil, kopyaladığını yapıştır ve kaydet.", "Name it “Prepare CV”. Clear the URL box, paste what you copied and save.")}</li>
+            </ol>
+          </details>
         </li>
         <li>
           {t("İlanını bul:", "Find your posting:")}{" "}

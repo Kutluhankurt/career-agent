@@ -13,7 +13,13 @@ import type { CareerEvent, CareerRecord, Profile } from "./types";
 
 const MAX_LINES_PER_JOB = 3;
 
-export interface Prepared { questions: PostingQuestion[]; resumeHtml: string }
+export interface Prepared {
+  questions: PostingQuestion[];
+  resumeHtml: string;
+  /** The posting's recognised skills, split by whether the record shows them. */
+  matched: string[];
+  missing: string[];
+}
 
 /** The stored record plus the recorded work the person has placed. Never written back: only `applyAnswer` changes the record. */
 function withRecordedWork(record: CareerRecord, matcher: SkillMatcher, wanted: string[]): { profile: Profile; events: CareerEvent[] } {
@@ -43,6 +49,11 @@ function context(record: CareerRecord, text = "") {
   return { matcher, posting, profile, events, have: selectEvents(events).flatMap((e) => e.skills) };
 }
 
+function coverage(skills: string[], have: string[], matcher: SkillMatcher) {
+  const matched = skills.filter((skill) => satisfiedBy(matcher, have, skill) !== null);
+  return { matched, missing: skills.filter((skill) => !matched.includes(skill)) };
+}
+
 /** The CV for a posting and what it still lacks. `answered` is the question just answered. */
 export function prepare(record: CareerRecord, text: string, lang: Lang, answered = ""): Prepared {
   const { matcher, posting, profile, events, have } = context(record, text);
@@ -54,7 +65,7 @@ export function prepare(record: CareerRecord, text: string, lang: Lang, answered
   questions.sort((a, b) => Number(b.id === "experience:new") - Number(a.id === "experience:new"));
   if (/^experience:(new|more)$/.test(answered)) questions.unshift(anotherJobQuestion(posting, lang));
   const model = tailorModelForPosting(buildCareerModel(profile, events), posting.rows.flatMap((row) => row.skills), matcher);
-  return { questions, resumeHtml: renderResumeHtml(model) };
+  return { questions, resumeHtml: renderResumeHtml(model), ...coverage(posting.skills, have, matcher) };
 }
 
 export const answer = (record: CareerRecord, id: string, values: AnswerValues) => applyAnswer(record.profile, id, values);
@@ -64,11 +75,7 @@ export function rankPostings<T extends { text: string }>(record: CareerRecord, p
   const { matcher, have } = context(record);
   const score = (p: { matched: string[]; missing: string[] }) => p.matched.length ** 2 / (p.matched.length + p.missing.length || 1);
   return postings
-    .map((posting) => {
-      const { skills } = parsePosting(posting.text, matcher);
-      const matched = skills.filter((skill) => satisfiedBy(matcher, have, skill) !== null);
-      return { ...posting, matched, missing: skills.filter((skill) => !matched.includes(skill)) };
-    })
+    .map((posting) => ({ ...posting, ...coverage(parsePosting(posting.text, matcher).skills, have, matcher) }))
     .sort((a, b) => score(b) - score(a));
 }
 

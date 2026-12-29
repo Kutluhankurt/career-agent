@@ -21,6 +21,13 @@ open("__ORIGIN__/job#ilan="+encodeURIComponent(JSON.stringify({title:title,url:l
 export const bookmarklet = (origin: string, notFound: string) =>
   `javascript:${encodeURIComponent(GRAB.replace("__ORIGIN__", origin).replace("__ALERT__", notFound))}`;
 
+/** Tab titles such as "(3) AI Engineer | Acme | LinkedIn" hold the job and the company. */
+export function titleParts(raw: string): { title: string; company: string } {
+  const parts = raw.replace(/^\(\d+\+?\)\s*/, "").split(/\s+\|\s+/).filter(Boolean);
+  if (parts.length < 2 || !/^(linkedin|indeed(\.com)?|glassdoor)$/i.test(parts.at(-1) ?? "")) return { title: parts.join(" | "), company: "" };
+  return { title: parts[0] ?? "", company: parts.length > 2 ? parts[1] ?? "" : "" };
+}
+
 /** The posting handed over by the bookmark, or null. Any site can open this address, so nothing in it is trusted. */
 export function postingFromHash(hash: string): JobPosting | null {
   if (!hash.startsWith("#ilan=")) return null;
@@ -29,7 +36,7 @@ export function postingFromHash(hash: string): JobPosting | null {
     const url = new URL(String(raw.url));
     const text = String(raw.text ?? "").slice(0, 60_000);
     if (!/^https?:$/.test(url.protocol) || !text.trim()) return null;
-    return { id: url.href, source: url.hostname.replace(/^www\./, ""), url: url.href, title: String(raw.title ?? "").slice(0, 200), company: "", location: "", posted: null, open_here: true, text };
+    return { id: url.href, source: url.hostname.replace(/^www\./, ""), url: url.href, ...titleParts(String(raw.title ?? "").slice(0, 200)), location: "", posted: null, open_here: true, text };
   } catch {
     return null;
   }

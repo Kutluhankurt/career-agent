@@ -7,8 +7,8 @@ import { Page } from "../components/ui";
 import { useLang } from "../lib/locale";
 import { JobPicker } from "./JobPicker";
 
-interface Progress { posting: string; job: JobPosting | null; result: Prepared | null; skipped: string[]; answered: number }
-const EMPTY: Progress = { posting: "", job: null, result: null, skipped: [], answered: 0 };
+interface Progress { posting: string; job: JobPosting | null; result: Prepared | null; skipped: string[]; answered: number; started: boolean }
+const EMPTY: Progress = { posting: "", job: null, result: null, skipped: [], answered: 0, started: false };
 // Kept while the dashboard is open, so visiting another section does not lose the place.
 let kept: Progress = EMPTY;
 
@@ -60,7 +60,7 @@ export default function JobCV() {
   const error = job.error ? <p className="err" role="alert">{errorMessage(job.error)}</p> : null;
 
   const begin = (text: string, picked: JobPosting | null) =>
-    job.mutate({ posting: text }, { onSuccess: (r) => { update({ posting: text, job: picked, result: r, skipped: [], answered: 0 }); window.scrollTo({ top: 0 }); } });
+    job.mutate({ posting: text }, { onSuccess: (r) => { update({ posting: text, job: picked, result: r, skipped: [], answered: 0, started: false }); window.scrollTo({ top: 0 }); } });
 
   if (!result)
     return (
@@ -70,9 +70,42 @@ export default function JobCV() {
       </>
     );
 
-  const about = state.job && (
-    <p className="meta in">{state.job.title}{state.job.company && ` · ${state.job.company}`} · <a className="cal-link" href={state.job.url} target="_blank" rel="noopener">{t("İlana git", "Go to posting")} ({state.job.source}) ›</a></p>
+  const jobLink = state.job && <a className="cal-link" href={state.job.url} target="_blank" rel="noopener">{t("İlana git", "Go to posting")} ({state.job.source}) ›</a>;
+  const jobName = state.job?.title || t("Yapıştırdığın ilan", "The posting you pasted");
+  const about = (
+    <div className="job-about in">
+      <div className="grow">
+        <span className="meta">{t("CV hazırlanan ilan", "CV for this posting")}</span>
+        <b>{jobName}{state.job?.company && ` · ${state.job.company}`}</b>
+      </div>
+      {jobLink}
+    </div>
   );
+
+  if (!state.started) {
+    const count = open.length;
+    return (
+      <Page eyebrow={t("Bu ilan için CV hazırlıyorum", "Preparing a CV for this posting")} title={jobName}>
+        <p className="meta in">{[state.job?.company, state.job?.location].filter(Boolean).join(" · ")}{(state.job?.company || state.job?.location) && jobLink ? " · " : ""}{jobLink}</p>
+        <section className="card in job job-intro">
+          {result.matched.length > 0 && <p><b>{t("İlanın istediklerinden sende olanlar:", "What it asks for and you have:")}</b> {result.matched.join(", ")}</p>}
+          {result.missing.length > 0 && <p className="muted"><b>{t("Kaydında olmayanlar:", "Not in your records:")}</b> {result.missing.join(", ")}</p>}
+          <p>{count > 0
+            ? t(`CV'ni bu ilana göre tamamlamak için ${count} kısa sorum var. Bilmediğini atlayabilirsin, cevapların sonraki ilanlar için de saklanır.`, `To complete your CV for this posting I have ${count} short question${count === 1 ? "" : "s"}. Skip any you like; your answers are kept for later postings.`)
+            : t("Eksik bir şey yok, CV'n hazır.", "Nothing is missing, your CV is ready.")}</p>
+          <div className="row-flex">
+            <button className="pill primary" onClick={() => { update({ ...state, started: true }); window.scrollTo({ top: 0 }); }}>{count > 0 ? t("Sorulara başla", "Start the questions") : t("CV'yi göster", "Show my CV")}</button>
+            {count > 0 && <button className="pill" onClick={() => update({ ...state, started: true, skipped: result.questions.map((q) => q.id) })}>{t("Soruları geç, CV'yi göster", "Skip them, show my CV")}</button>}
+            <button className="pill" onClick={() => update(EMPTY)}>{t("Vazgeç", "Cancel")}</button>
+          </div>
+          <details>
+            <summary>{t("Okuduğum ilan metni", "The posting text I read")}</summary>
+            <p className="job-text">{posting}</p>
+          </details>
+        </section>
+      </Page>
+    );
+  }
 
   if (question) {
     const save = (e: FormEvent<HTMLFormElement>) => {
@@ -80,8 +113,9 @@ export default function JobCV() {
       job.mutate({ posting, answer: { id: question.id, values: readValues(e.currentTarget, question) } }, { onSuccess: (r) => update({ ...state, result: r, answered: answered + 1 }) });
     };
     return (
+      <>
+      {about}
       <Page eyebrow={t(`Soru ${answered + 1} · Kalan ${open.length}`, `Question ${answered + 1} · ${open.length} left`)} title={question.title}>
-        {about}
         <form className="card in job" key={question.id} onSubmit={save}>
           <p className="job-need">{question.need ? <><b>{t("Bu ilan için gerekli:", "This posting needs:")}</b> “{question.need.length > 260 ? `${question.need.slice(0, 260)}…` : question.need}”</> : <b>{t("İlanda yazmıyor ama her başvuruda gerekir.", "Not in the posting, but every application needs it.")}</b>}</p>
           {question.details && <ul className="job-open">{question.details.map((d) => <li key={d}>{d}</li>)}</ul>}
@@ -94,6 +128,7 @@ export default function JobCV() {
           </div>
         </form>
       </Page>
+      </>
     );
   }
 

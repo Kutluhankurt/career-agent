@@ -33,6 +33,7 @@ describe("CV for a posting", () => {
     expect(res.questions.find((q) => q.id === "skill:Terraform")?.need).toBe("Terraform in production");
     expect(res.questions.find((q) => q.id === "languages")?.need).toBe("Fluent in English");
     expect(ids(res).some((id) => id.includes("Rust"))).toBe(false);
+    expect([res.matched, res.missing]).toEqual([["Python"], ["Terraform", "Rust"]]);
   });
 
   it("saves a job, then asks for another and for the details left out", () => {

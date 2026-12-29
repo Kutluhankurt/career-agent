@@ -493,3 +493,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; fo
 .job-mark { cursor: grab; height: 32px; font-size: 14px; }
 .job-search > .job-country { flex: 0 1 190px; }
 .job-lang { float: right; font-size: 14px; color: var(--blue-text); }
+.job-sites summary { cursor: pointer; font-size: 14px; color: var(--blue-text); margin-top: 8px; }
+.job-about { display: flex; align-items: center; gap: 16px; background: var(--fill-2); border-radius: 16px; padding: 12px 18px; margin-bottom: 28px; font-size: 15px; }
+.job-about .meta { display: block; font-size: 13px; }
+.job-about b { font-weight: 600; overflow-wrap: anywhere; }
+.job-about .cal-link { flex: none; }
+.job-intro summary { cursor: pointer; font-size: 14px; color: var(--blue-text); }
+.job-text { white-space: pre-line; max-height: 320px; overflow: auto; margin-top: 12px; font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .job-about { flex-direction: column; align-items: flex-start; gap: 6px; } }

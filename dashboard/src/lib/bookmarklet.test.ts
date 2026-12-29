@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bookmarklet, postingFromHash } from "./bookmarklet";
+import { bookmarklet, postingFromHash, titleParts } from "./bookmarklet";
 
 const LONG = "We build things that matter for people every day. ".repeat(6);
 function press(html: string) {
@@ -34,5 +34,13 @@ describe("bookmarklet", () => {
     expect(postingFromHash(hash({ url: "javascript:alert(1)", text: "x" }))).toBeNull();
     expect(postingFromHash("#ilan=%7B")).toBeNull();
     expect(postingFromHash("#other")).toBeNull();
+  });
+});
+
+describe("title of a handed-over posting", () => {
+  it("takes the job and company out of a tab title and leaves other titles alone", () => {
+    expect(titleParts("(3) AI Engineer | Acme | LinkedIn")).toEqual({ title: "AI Engineer", company: "Acme" });
+    expect(titleParts("AI Engineer | Remote")).toEqual({ title: "AI Engineer | Remote", company: "" });
+    expect(titleParts("AI Engineer")).toEqual({ title: "AI Engineer", company: "" });
   });
 });
