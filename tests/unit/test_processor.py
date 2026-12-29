@@ -119,10 +119,10 @@ def test_spinner_glyphs_do_not_create_new_focus_events():
 
 def test_idle_is_never_backdated_before_what_was_recorded():
     """Agent restarted while the user was away: idle starts at the restart, not before it."""
-    collector, clock = MockCollector([Sample("Google-chrome", "Zone Management", idle=13)]), Clock()
+    collector, clock = MockCollector([Sample("Google-chrome", "Page Management", idle=13)]), Clock()
     proc = EventProcessor(collector, clock=clock, idle_threshold=300)
     first = proc.tick()  # focus recorded at 09:00:00 while input stopped 13 s earlier
-    collector._samples[0] = Sample("Google-chrome", "Zone Management", idle=313)
+    collector._samples[0] = Sample("Google-chrome", "Page Management", idle=313)
     clock.step(300)
     idle = proc.tick()
     assert idle[0].type == EventType.IDLE_STARTED

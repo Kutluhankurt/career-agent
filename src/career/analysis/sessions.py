@@ -24,6 +24,8 @@ from career.config.settings import SessionSettings
 from career.events.models import Event, EventType
 
 _NAMESPACE = uuid.UUID("6f1d1a7e-6c1b-4f7e-9a59-2b8f0c3e5d10")
+_GLANCE = 60.0  # seconds; a shorter look at another window doesn't change the work
+_DEVICE_TAB = 600.0  # seconds; a device's web UI pages ("Setup", "Login") follow its address this long
 _ENDS_SPAN = {EventType.IDLE_STARTED, EventType.IDLE_ENDED, EventType.AGENT_STARTED, EventType.AGENT_STOPPED}
 
 
@@ -47,11 +49,14 @@ class _Segment:
     workspaces: set[str] = field(default_factory=set)
     tickets: set[str] = field(default_factory=set)
     apps: set[str | None] = field(default_factory=set)
+    meetings: set[str] = field(default_factory=set)
 
     def add(self, span: Span) -> None:
         self.spans.append(span)
         self.workspaces |= span.signals.workspaces
         self.tickets |= span.signals.tickets
+        if span.signals.apart:
+            self.meetings.add(span.signals.apart)
         self.apps.add(span.application)
 
     def absorb(self, other: "_Segment") -> None:
@@ -61,7 +66,7 @@ class _Segment:
 
     @property
     def keyed(self) -> bool:
-        return bool(self.workspaces or self.tickets)
+        return bool(self.workspaces or self.tickets or self.meetings)
 
     @property
     def active(self) -> float:
@@ -72,6 +77,12 @@ class _Segment:
         if not self.spans:
             return True
         s = span.signals
+        if s.apart or self.meetings:
+            # a call (or personal time) is its own activity: it joins only the same one; during
+            # it, a glance at an app already in use (chat, notes) stays part of it
+            if s.apart:
+                return s.apart in self.meetings or (not self.keyed and self.active < switch_min)
+            return not s.keyed and span.application in self.apps and span.seconds < _GLANCE
         if s.keyed:
             if not self.keyed:
                 # project work after an established stretch of unkeyed work (e.g. 20 min
@@ -91,9 +102,11 @@ class _Segment:
 
 
 class SessionEngine:
-    def __init__(self, settings: SessionSettings | None = None, idle_threshold: float = 300.0):
+    def __init__(self, settings: SessionSettings | None = None, idle_threshold: float = 300.0,
+                 lexicon: sig.Lexicon | None = None):
         self.settings = settings or SessionSettings()
         self.idle_threshold = idle_threshold
+        self.lexicon = lexicon
 
     # public --------------------------------------------------------------
     def build(self, events: list[Event], open_until: datetime | None = None) -> list[WorkSession]:
@@ -137,6 +150,7 @@ class SessionEngine:
             limit = current.timestamp + timedelta(seconds=self.idle_threshold)
             end = open_until if open_until is not None and open_until > current.timestamp else limit
             self._close(spans, current, end)
+        self._follow_device_pages(spans)
         return spans
 
     # steps ---------------------------------------------------------------
@@ -151,9 +165,25 @@ class SessionEngine:
                 application=event.application,
                 title=event.window_title,
                 event_id=event.id,
-                signals=sig.extract(event.application, event.window_title),
+                signals=sig.extract(event.application, event.window_title, self.lexicon, event.metadata.get("workspace")),
             )
         )
+
+    @staticmethod
+    def _follow_device_pages(spans: list[Span]) -> None:
+        """'100.64.0.10' then 'Setup', 'Homepage', 'Login' in the same browser: still the device."""
+        last: Span | None = None
+        for span in spans:
+            if span.signals.device:
+                last = span
+            elif (last and span.application == last.application and not span.signals.keyed
+                  and (span.start - last.end).total_seconds() < _DEVICE_TAB
+                  and sig.is_bare_page(span.application, span.title or "")):
+                span.signals.subject, span.signals.device = sig.REMOTE_DEVICES, True
+                span.signals.topics = span.signals.topics | {"Operations"}
+                last = span
+            elif span.application == (last.application if last else None):
+                last = None  # another page in that browser: the tab has moved on
 
     def _blocks(self, spans: list[Span]) -> list[list[Span]]:
         blocks: list[list[Span]] = []
@@ -177,19 +207,26 @@ class SessionEngine:
                     pending = _Segment()
                     pending.add(span)
             elif span.signals.keyed:
-                if current.compatible(span, switch_min):
+                if pending.meetings and not span.signals.apart and span.seconds < _GLANCE:
+                    # a look at a project tab during a call (often what's being discussed)
+                    # doesn't end the call
+                    pending.add(span)
+                elif current.compatible(span, switch_min):
                     # back to the original work before the switch held: an excursion
                     current.absorb(pending)
                     current.add(span)
                     pending = None
-                elif pending.compatible(span, switch_min):
+                elif pending.compatible(span, switch_min) or not current.keyed or current.meetings:
+                    # leaving unkeyed work (mail, chat) or a call for projects: a glance at another
+                    # project on the way is part of the switch, not a return to the mail or the call
                     pending.add(span)
                 else:
                     # a third project: the previous excursion didn't hold either
                     current.absorb(pending)
                     pending = _Segment()
                     pending.add(span)
-            elif not pending.keyed and span.application in current.apps and span.application not in pending.apps:
+            elif (not pending.keyed and not current.meetings and span.application in current.apps
+                  and span.application not in pending.apps):
                 # the excursion was only a glance (chat, mail); work continues
                 current.absorb(pending)
                 current.add(span)
@@ -198,11 +235,11 @@ class SessionEngine:
                 # unkeyed windows while switching belong to the switch
                 pending.add(span)
 
-            if pending is not None and pending.active >= self._switch_after(pending):
+            if pending is not None and pending.active >= self._switch_after(current, pending):
                 done.append(current)
                 current, pending = pending, None
         if pending is not None:
-            if pending.active >= self._switch_after(pending):
+            if pending.active >= self._switch_after(current, pending):
                 done.append(current)
                 current = pending
             else:
@@ -210,9 +247,12 @@ class SessionEngine:
         done.append(current)
         return done
 
-    def _switch_after(self, pending: _Segment) -> float:
-        # A different project is clear evidence; a different unkeyed app (docs, chat,
-        # e-mail) has to hold three times as long before it counts as new work.
+    def _switch_after(self, current: _Segment, pending: _Segment) -> float:
+        # A call or personal time counts on its own once it lasts `apart_min`, and other work
+        # that long after it means it ended. A different project is clear evidence; a different
+        # unkeyed app (docs, chat, e-mail) has to hold three times as long to count as new work.
+        if pending.meetings or current.meetings:
+            return self.settings.apart_min
         return self.settings.switch_min if pending.keyed else self.settings.switch_min * 3
 
     def _tidy(self, segments: list[_Segment]) -> list[_Segment]:
@@ -243,6 +283,9 @@ class SessionEngine:
         workspaces: dict[str, float] = defaultdict(float)
         tickets: dict[str, float] = defaultdict(float)
         files: dict[str, float] = defaultdict(float)
+        topics: dict[str, float] = defaultdict(float)
+        subjects: dict[str, float] = defaultdict(float)
+        subject_topics: dict[str, set[str]] = defaultdict(set)
         titles: Counter[str] = Counter()
         for s in spans:
             apps[s.application or "Unknown"] += s.seconds
@@ -252,6 +295,11 @@ class SessionEngine:
                 tickets[t] += s.seconds
             for f in s.signals.files:
                 files[f] += s.seconds
+            for t in s.signals.topics:
+                topics[t] += s.seconds
+            if s.signals.subject:
+                subjects[s.signals.subject] += s.seconds
+                subject_topics[s.signals.subject] |= s.signals.topics
             if s.title:
                 titles[s.title] += s.seconds
 
@@ -263,18 +311,35 @@ class SessionEngine:
             active_seconds=round(active, 1),
             idle_seconds=round(max(0.0, (end - start).total_seconds() - active), 1),
             event_count=len(spans),
-            label=self._label(apps, workspaces, tickets),
+            label=self._label(apps, {k: v for k, v in workspaces.items() if v >= min(60.0, 0.1 * active)}, tickets,
+                              subjects, active, topics, lambda subject: self._relevance(subject, subject_topics[subject])),
             score=self._score(spans, active, apps, _ranked(workspaces), _ranked(tickets)),
             applications=_ranked(apps),
-            workspaces=_ranked(workspaces),
+            # a few seconds in a project's window don't make the session that project's work
+            workspaces=_ranked({k: v for k, v in workspaces.items() if v >= min(60.0, 0.1 * active)}),
             tickets=_ranked(tickets),
             files=_ranked(files, limit=15),
-            titles=[t for t, _ in titles.most_common(5)],
+            titles=[t for t, _ in titles.most_common(12)],
+            topics=_ranked(topics),
+            # a glance (one chat channel during an hour of e-mail) isn't what the session was about,
+            # but half a minute on a page is, even when the session hops between many of them
+            subjects=_ranked({k: v for k, v in subjects.items() if v >= min(30.0, 0.1 * active)}, limit=8),
             event_ids=[s.event_id for s in spans],
         )
 
+    def _relevance(self, subject: str, topics: set[str]) -> int:
+        """How much a subject looks like the person's own work: words of the profile they gave at
+        setup (weighing most), plus the kinds of work its windows suggested ("test", "hata", a device)."""
+        work_topics = (topics | sig.extract_topics(subject)) - {"Personal", "Learning", "Meeting"}
+        return 2 * (self.lexicon.relevance(subject) if self.lexicon is not None else 0) + len(work_topics)
+
     @staticmethod
-    def _label(apps, workspaces, tickets) -> str:
+    def _label(apps, workspaces, tickets, subjects=None, active: float = 0.0, topics=None, relevance=None) -> str:
+        if topics and topics.get("Personal", 0) >= 0.5 * active:
+            return "Personal"
+        if topics and topics.get("Meeting", 0) >= 0.5 * active:
+            named = [s for s in (subjects or {}) if subjects[s] >= 0.25 * active]
+            return " · ".join(["Meeting", *named[:1]])
         parts = []
         if workspaces:
             parts.append(max(workspaces, key=workspaces.get))
@@ -282,6 +347,16 @@ class SessionEngine:
             parts.append(max(tickets, key=tickets.get))
         if parts:
             return " · ".join(parts)
+        if subjects:
+            # the subject closest to the person's work names the session with a tenth of the time;
+            # any other needs a quarter
+            scores = {s: relevance(s) for s in subjects} if relevance else {}
+            best = max(subjects, key=lambda s: (scores.get(s, 0), subjects[s]))
+            if scores.get(best, 0) > 0 and subjects[best] >= 0.1 * active:
+                return best
+            subject = max(subjects, key=subjects.get)
+            if subjects[subject] >= 0.25 * active:
+                return subject  # what the windows were about beats which app showed them
         return max(apps, key=apps.get) if apps else "Unknown"
 
     @staticmethod

@@ -18,17 +18,103 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy import or_, select
+
 from career.ai.base import AIError, AIProvider
+from career.analysis.classifier import _LANG_BY_EXT
+from career.analysis.signals import _LEISURE_SITES
+from career.career import worklog
 from career.career.evidence import TruthState
 from career.career.skills import LANGUAGES, TOOLS, score_skills
 from career.career.topics import file_topics as _file_topics
 from career.career.store import MemoryStore, new_id
-from career.database.models import AnalysisRow, CVBulletRow, ProjectRow
+from career.database.models import AnalysisRow, CVBulletRow, EventRow, ProjectRow
 
 log = logging.getLogger(__name__)
 
 _NUMBERS = re.compile(r"\d+(?:[.,]\d+)?")
 _MIN_SECONDS = 30 * 60
+
+# --- evidence fit to show on a CV ------------------------------------------------------
+# A CV is shared: no addresses, private paths, temp files or personal browsing as proof.
+_IP_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_PRIVATE_RE = re.compile(r"/run/user/|/home/|/root/|gvfs|sftp:|ssh:|\buser=", re.IGNORECASE)
+_TEMP_FILE_RE = re.compile(r"\.tmp(?:\.|$)|\.sw[po]$|~$|^~\$|\.bak$|\.orig$", re.IGNORECASE)
+_APP_SUFFIX_RE = re.compile(
+    r"\s+[—–-]\s+(?:Google Chrome|Chromium|Mozilla Firefox|Firefox|Microsoft Edge|Brave|Visual Studio Code|Slack)$",
+    re.IGNORECASE,
+)
+_UNREAD_RE = re.compile(r"\s+[—–-]\s+\d+\s+new items?$", re.IGNORECASE)
+_SLACK_RE = re.compile(r"^(?P<name>.+?)\s+\((?:Channel|DM|Private channel)\)(?:\s+[—–-]\s+.*)?$", re.IGNORECASE)
+_NOTIFY_RE = re.compile(r"^\(\d+\)\s*")
+
+
+def _leisure_titles(store: MemoryStore) -> set[str]:
+    """Window titles (without their site/browser suffix) that were seen on entertainment sites.
+    Older analyses kept such titles as evidence; they must never show up on the CV."""
+    clauses = [EventRow.title.like(f"% - {site}%") for site in _LEISURE_SITES]
+    with store.db.session() as s:
+        titles = s.execute(select(EventRow.title).where(or_(*clauses)).distinct()).scalars().all()
+    out = set()
+    for t in titles:
+        for site in _LEISURE_SITES:
+            i = t.find(f" - {site}")
+            if i > 0:
+                out.add(_NOTIFY_RE.sub("", t[:i]).strip().casefold())
+    return out
+
+
+def _presentable(e: dict, leisure: set[str]) -> dict | None:
+    """The evidence item as it may appear on a CV, or None when it must stay private."""
+    value = str(e.get("value", "")).strip()
+    kind = e.get("type")
+    if not value or _IP_RE.search(value) or _PRIVATE_RE.search(value):
+        return None
+    if kind == "file" and _TEMP_FILE_RE.search(value):
+        return None
+    if kind == "browser" and value in _LEISURE_SITES:
+        return None
+    if kind == "window":
+        value = _UNREAD_RE.sub("", _APP_SUFFIX_RE.sub("", value)).strip()
+        if m := _SLACK_RE.match(value):
+            value = f"#{m['name'].strip()} (Slack)"
+        if _NOTIFY_RE.sub("", value).casefold() in leisure:
+            return None
+    return {**e, "value": value} if value != e.get("value") else e
+
+
+def _clean(evidence: list[dict], leisure: set[str]) -> list[dict]:
+    out: dict[str, dict] = {}
+    for e in evidence:
+        c = _presentable(e, leisure)
+        if c is not None:
+            out.setdefault(f"{c['type']}|{c['value']}", c)
+    return list(out.values())
+
+
+# --- skills a bullet may name -----------------------------------------------------------
+_TOOL_MARKERS = {
+    "Excel": ("excel", ".xlsx", ".xls", "e-tablolar", "google sheets", "spreadsheet"),
+    "Jira": ("jira",), "Confluence": ("confluence",), "GitHub": ("github",), "GitLab": ("gitlab",),
+    "Grafana": ("grafana",), "Figma": ("figma",), "Kibana": ("kibana",), "pytest": ("pytest",),
+}
+
+
+def _backed(skill: str, rows: list[AnalysisRow]) -> bool:
+    """True when the rows' own evidence shows the skill, so a bullet never names a tool or
+    language the person can't point at (a CSS tag on a Python session, Excel for a .csv)."""
+    evidence = [e for a in rows for e in (a.evidence or [])]
+    if skill in LANGUAGES:
+        exts = {ext for ext, lang in _LANG_BY_EXT.items() if lang == skill}
+        return any(e["type"] == "file" and e["value"].rsplit(".", 1)[-1].lower() in exts for e in evidence)
+    if skill == "Git":
+        return any(e["type"] == "git" for e in evidence)
+    if skill == "Jira" and any(e["type"] == "ticket" for e in evidence):
+        return True
+    markers = _TOOL_MARKERS.get(skill)
+    if markers is None:
+        return True
+    return any(m in e["value"].lower() for e in evidence for m in markers)
 
 
 @dataclass
@@ -51,6 +137,7 @@ class CV:
     experience: list[tuple[str, int, list[Bullet]]] = field(default_factory=list)  # (project, color, bullets)
     skills: list[str] = field(default_factory=list)
     generated_at: datetime | None = None
+    section_keys: dict[str, str] = field(default_factory=dict)  # shown title -> internal project name
 
 
 def _join(items: list[str]) -> str:
@@ -62,8 +149,8 @@ def _cluster_text(category: str, rows: list[AnalysisRow], project: str) -> str |
     topics = _file_topics(rows)
     topic = _join(topics)
     skills = Counter(s for a in rows for s in (a.skills or []))
-    langs = [s for s, _ in skills.most_common() if s in LANGUAGES][:1]
-    tools = [s for s, _ in skills.most_common() if s in TOOLS and s not in LANGUAGES][:2]
+    langs = [s for s, _ in skills.most_common() if s in LANGUAGES and _backed(s, rows)][:1]
+    tools = [s for s, _ in skills.most_common() if s in TOOLS and s not in LANGUAGES and _backed(s, rows)][:2]
     tickets = {e["value"] for a in rows for e in (a.evidence or []) if e["type"] == "ticket"}
     if category == "Testing":
         what = f"{topic} testing workflows" if topic else "testing workflows"
@@ -108,9 +195,11 @@ def _key(*parts: str) -> str:
 
 def generate(store: MemoryStore, provider: AIProvider | None = None, polish: bool = True) -> CV:
     projects = {p.id: p for p in store.projects() if p.state != TruthState.REJECTED}
-    analyses = [a for a in store.analyses() if a.state != TruthState.REJECTED and a.project_id in projects]
+    analyses = [a for a in store.analyses()
+                if a.state != TruthState.REJECTED and a.category != "Personal" and a.project_id in projects]
     achievements = [a for a in store.achievements() if a.state != TruthState.REJECTED and a.project_id in projects]
     existing = {b.key: b for b in store.cv_bullets()}
+    leisure = _leisure_titles(store)
 
     by_project: dict[str, list[AnalysisRow]] = defaultdict(list)
     for a in analyses:
@@ -125,7 +214,7 @@ def generate(store: MemoryStore, provider: AIProvider | None = None, polish: boo
         for ach in [x for x in achievements if x.project_id == pid]:
             if ach.state == TruthState.INFERRED and not ach.on_cv:
                 continue  # unconfirmed achievements wait for review
-            ev = _canonical([e for step in (ach.steps or {}).values() for e in step])
+            ev = _canonical(_clean([e for step in (ach.steps or {}).values() for e in step], leisure))
             text = ach.title.rstrip(".") + (f", {ach.impact.strip().rstrip('.')}" if ach.impact else "") + "."
             drafted.append(Bullet(new_id(), _key("ach", ach.id), text, ach.confidence,
                                   ach.state, ev, len(ev) < 2, project.name))
@@ -138,13 +227,19 @@ def generate(store: MemoryStore, provider: AIProvider | None = None, polish: boo
             text = _cluster_text(category, cat_rows, project.name)
             if not text:
                 continue
-            ev = _canonical([e for a in cat_rows for e in (a.evidence or [])], limit=12)
+            ev = _canonical(_clean([e for a in cat_rows for e in (a.evidence or [])], leisure), limit=12)
             states = {a.state for a in cat_rows}
             state = TruthState.CONFIRMED if states == {TruthState.CONFIRMED} else (
                 TruthState.OBSERVED if TruthState.CONFIRMED in states else TruthState.INFERRED)
             conf = round(sum(a.confidence for a in cat_rows) / len(cat_rows), 2)
             drafted.append(Bullet(new_id(), _key("cat", pid, category), text, conf, state.value, ev,
                                   len(ev) < 2 or state == TruthState.INFERRED, project.name))
+
+    drafted += _worklog_bullets(store, provider if polish else None, projects)
+    first_seen: dict[str, int] = {}
+    for b in drafted:
+        first_seen.setdefault(b.project, len(first_seen))
+    drafted.sort(key=lambda b: first_seen[b.project])  # report lines join their project's section
 
     for b in drafted:  # keep ids stable and the user's own wording
         old = existing.get(b.key)
@@ -154,7 +249,8 @@ def generate(store: MemoryStore, provider: AIProvider | None = None, polish: boo
                 b.text, b.state = old.text, TruthState.CONFIRMED.value
 
     if provider and polish and provider.available():
-        _polish(provider, [b for b in drafted if not (existing.get(b.key) and existing[b.key].edited)])
+        _polish(provider, [b for b in drafted if not (existing.get(b.key) and existing[b.key].edited)
+                           and not any(e["type"] == "report" for e in b.evidence)])  # report lines are written already
 
     now = store.now()
     keep = {b.key for b in drafted}
@@ -164,7 +260,91 @@ def generate(store: MemoryStore, provider: AIProvider | None = None, polish: boo
                              edited=bool(existing.get(b.key) and existing[b.key].edited), position=i, generated_at=now)
                  for i, b in enumerate(drafted)])
     store.set_state("cv_generated_at", now.isoformat())
+    if provider and polish:
+        name_sections(store, provider)
     return load(store)
+
+
+# --- section titles ---------------------------------------------------------------------
+# Internal project names ("DX devices") mean nothing to a reader outside the company, so each
+# CV section gets a plain title. Stored by internal name: report projects have no project row.
+_TITLES_KEY = "cv_section_titles"   # {internal name: {"title": str, "edited": bool}}
+
+
+def section_titles(store: MemoryStore) -> dict[str, dict]:
+    return dict(store.get_state(_TITLES_KEY) or {})
+
+
+def name_sections(store: MemoryStore, provider: AIProvider | None, redo: bool = False) -> int:
+    """Suggest a title for every CV section that has none (all of them with redo, except the
+    ones the person wrote). Returns how many were named."""
+    if not provider or not provider.available():
+        return 0
+    titles = section_titles(store)
+    by_project: dict[str, list[str]] = defaultdict(list)
+    for r in store.cv_bullets():
+        by_project[r.project_name].append(r.text)
+    todo = [n for n in by_project if (redo or n not in titles) and not titles.get(n, {}).get("edited")]
+    if not todo:
+        return 0
+    try:
+        answers = provider.cv_section_titles(
+            [{"index": i, "internal_name": n, "bullets": by_project[n][:5]} for i, n in enumerate(todo)])
+    except AIError as exc:
+        log.warning("CV section titles skipped: %s", exc)
+        return 0
+    named = 0
+    for a in answers:
+        if not 0 <= a.index < len(todo):
+            continue
+        project = todo[a.index]
+        title = " ".join(a.cv_title.split()).strip(" .")
+        if not (2 <= len(title) <= 70):
+            continue
+        source = project + " " + " ".join(by_project[project])
+        if set(_NUMBERS.findall(title)) - set(_NUMBERS.findall(source)):
+            continue  # no numbers from nowhere
+        titles[project] = {"title": title, "edited": False}
+        named += 1
+    store.set_state(_TITLES_KEY, titles)
+    return named
+
+
+def set_section_title(store: MemoryStore, project: str, title: str) -> None:
+    """The person's own title for a section; an empty one shows the internal name again."""
+    titles = section_titles(store)
+    title = " ".join(title.split())
+    titles[project] = {"title": title or project, "edited": True}
+    store.set_state(_TITLES_KEY, titles)
+
+
+def _worklog_bullets(store: MemoryStore, provider: AIProvider | None, projects: dict[str, ProjectRow]) -> list[Bullet]:
+    """Lines written from the person's daily reports (career.career.worklog)."""
+    rows = {i.id: i for i in worklog.cv_items(store)}
+    out = []
+    for b in worklog.cv_bullets(store, provider if provider and provider.available() else None):
+        used = [rows[x] for x in b["item_ids"] if x in rows]
+        if not used:
+            continue
+        pid = next((i.project_id for i in used if i.project_id in projects), None)
+        name = projects[pid].name if pid else b["project"]
+        # the person sent these lines to their manager: the report is the evidence, and its
+        # English wording is trusted as written (it can still be edited on the CV)
+        out.append(Bullet(new_id(), _key("wl", *sorted(x.id for x in used)), b["text"], 0.9,
+                          TruthState.CONFIRMED.value, worklog.evidence_for(used), False, name))
+    return out
+
+
+def _weak(state: str, evidence: list[dict]) -> bool:
+    # a line of the person's own report, as sent to their manager, is proof on its own;
+    # only its CV wording may still wait for review
+    if any(e.get("type") == "report" for e in evidence):
+        return False
+    return state == TruthState.INFERRED or len(evidence) < 2
+
+
+def _named_skills(text: str) -> set[str]:
+    return {s for s in LANGUAGES | TOOLS if re.search(rf"(?<![\w+#]){re.escape(s)}(?![\w+#])", text, re.IGNORECASE)}
 
 
 def _polish(provider: AIProvider, bullets: list[Bullet]) -> None:
@@ -182,6 +362,8 @@ def _polish(provider: AIProvider, bullets: list[Bullet]) -> None:
         allowed = set(_NUMBERS.findall(b.text)) | set(_NUMBERS.findall(b.project))
         if set(_NUMBERS.findall(new)) - allowed:
             continue  # a number appeared from nowhere: not allowed
+        if _named_skills(new) - _named_skills(b.text) - _named_skills(b.project):
+            continue  # nor may a tool or language the draft didn't name
         b.text = new if new.endswith(".") else new + "."
 
 
@@ -189,29 +371,44 @@ def load(store: MemoryStore) -> CV:
     profile = store.get_profile()
     projects = {p.id: p for p in store.all(ProjectRow)}
     rows = store.cv_bullets()
+    leisure = _leisure_titles(store) if rows else set()
     grouped: dict[str, list[Bullet]] = {}
     colors: dict[str, int] = {}
     for r in rows:
+        evidence = _clean(r.evidence or [], leisure)  # bullets saved before a rule existed are cleaned on the way out
+        state = r.state
+        if state == TruthState.INFERRED and any(e.get("type") == "report" for e in evidence):
+            state = TruthState.CONFIRMED.value  # report lines are trusted as written (saved before that rule)
         grouped.setdefault(r.project_name, []).append(Bullet(
-            r.id, r.key, r.text, r.confidence, r.state, r.evidence or [],
-            len(r.evidence or []) < 2 or r.state == TruthState.INFERRED, r.project_name))
+            r.id, r.key, r.text, r.confidence, state, evidence, _weak(state, evidence), r.project_name))
         colors[r.project_name] = projects[r.project_id].color if r.project_id in projects else 0
+    titles = section_titles(store)
+    shown = {p: (titles.get(p, {}).get("title") or p) for p in grouped}
     from datetime import date
 
     scores = score_skills(store.analyses(), {s.name: s.state for s in store.skills()}, date.today())
-    skills = [n for n, _ in sorted(scores.items(), key=lambda kv: -kv[1].score)][:12]
+    skills = [n for n, _ in sorted(scores.items(), key=lambda kv: -kv[1].score)][:10]
+    seen = {s.casefold() for s in skills}
+    for name, _ in Counter(s for i in worklog.cv_items(store) for s in (i.skills or [])).most_common():
+        if len(skills) >= 14:
+            break
+        if name.casefold() not in seen:
+            skills.append(name)
+            seen.add(name.casefold())
     generated = store.get_state("cv_generated_at")
-    top_projects = list(grouped)[:3]
-    summary_bits = [profile.job_title or "Engineer"]
-    if profile.focus:
-        summary_bits.append(f"focused on {profile.focus}")
+    top_projects = [shown[p] for p in grouped][:3]
+    summary_bits = [(profile.job_title or "").strip() or "Engineer"]
+    focus = " ".join((profile.focus or "").split()).rstrip(".")
+    if focus:
+        summary_bits.append(f"focused on {focus}")
     summary = " ".join(summary_bits) + "."
     if top_projects:
         summary += f" Recent work spans {_join(top_projects)}"
         summary += f", with hands-on {_join(skills[:3])}." if skills else "."
     return CV(name=profile.name or "Your name", title=profile.job_title or "", summary=summary,
-              experience=[(p, colors[p], b) for p, b in grouped.items()], skills=skills,
-              generated_at=datetime.fromisoformat(generated) if generated else None)
+              experience=[(shown[p], colors[p], b) for p, b in grouped.items()], skills=skills,
+              generated_at=datetime.fromisoformat(generated) if generated else None,
+              section_keys={shown[p]: p for p in grouped})
 
 
 def edit_bullet(store: MemoryStore, bullet_id: str, text: str) -> None:
@@ -226,7 +423,7 @@ def edit_bullet(store: MemoryStore, bullet_id: str, text: str) -> None:
 def to_dict(cv: CV) -> dict:
     return {
         "name": cv.name, "title": cv.title, "summary": cv.summary,
-        "experience": [{"project": p, "color": c, "bullets": [
+        "experience": [{"project": p, "key": cv.section_keys.get(p, p), "color": c, "bullets": [
             {"id": b.id, "text": b.text, "confidence": b.confidence, "state": b.state, "evidence": b.evidence, "weak": b.weak}
             for b in bullets]} for p, c, bullets in cv.experience],
         "skills": cv.skills,

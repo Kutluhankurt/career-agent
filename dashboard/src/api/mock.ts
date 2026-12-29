@@ -1,6 +1,7 @@
 // In-memory implementation of docs/API.md. Enabled by VITE_MOCK=1 (npm run dev:mock).
 // Every endpoint is implemented, including mutations, so the dashboard can be built and
 // demoed without the Python backend. State lives for the lifetime of the page.
+import type { CareerRecord } from "../engine";
 import { addDays, dateKey, formatHours, formatTime, parseDateKey } from "../lib/format";
 import type {
   Achievement,
@@ -22,6 +23,8 @@ import type {
   Status,
   Today,
   TruthState,
+  WorklogDetail,
+  WorklogItem,
 } from "./types";
 
 export interface MockOptions {
@@ -323,7 +326,7 @@ export function createMockApi(opts: MockOptions = {}) {
   const bullet = (id: string, text: string, conf: number, state: TruthState, ev: string[], weak = false): CVBullet => ({
     id, text, confidence: conf, state, weak, evidence: ev.map((k) => cvEv[k] as Evidence),
   });
-  const cvVariants = (v: number): CV["experience"] => [
+  const cvVariants = (v: number): Omit<CV["experience"][number], "key">[] => [
     {
       project: "Supervisor Platform", color: 0,
       bullets: v === 0
@@ -339,20 +342,29 @@ export function createMockApi(opts: MockOptions = {}) {
     {
       project: "Field Updates", color: 2,
       bullets: v === 0
-        ? [bullet("b-fld-1", "Ran parallel firmware rollouts over SSH to TrueAI and MobilAI fleets.", 0.91, "confirmed", ["e8", "e9"])]
-        : [bullet("b-fld-1", "Ran parallel firmware rollouts over SSH to TrueAI and MobilAI fleets.", 0.91, "confirmed", ["e8", "e9"]), bullet("b-fld-2", "Built a log parser that turns device .tm files into readable reports.", 0.79, "inferred", ["e10"])],
+        ? [bullet("b-fld-1", "Ran parallel firmware rollouts over SSH to VisionAI and MobileAI fleets.", 0.91, "confirmed", ["e8", "e9"])]
+        : [bullet("b-fld-1", "Ran parallel firmware rollouts over SSH to VisionAI and MobileAI fleets.", 0.91, "confirmed", ["e8", "e9"]), bullet("b-fld-2", "Built a log parser that turns device .tm files into readable reports.", 0.79, "inferred", ["e10"])],
     },
   ];
   let cvVersion = 0;
   const buildCV = (generatedAt: string | null): CV => ({
     name: profile.name || "Your name", title: profile.job_title || "Your title",
     summary: "Test engineer working on edge AI devices. Builds Python test automation, investigates field issues and ships firmware updates to device fleets.",
-    experience: cvExp, skills: ["Python", "Test automation", "pytest", "Git", "Embedded Linux", "Log analysis"], generated_at: generatedAt,
+    experience: cvExp.map((e) => ({ ...e, project: cvTitles[e.project] ?? e.project, key: e.project })), skills: ["Python", "Test automation", "pytest", "Git", "Embedded Linux", "Log analysis"], generated_at: generatedAt,
   });
   let cvExp = cvVariants(0);
+  const cvTitles: Record<string, string> = { "Field Updates": "Edge Device Firmware Rollouts" };
   let cvGeneratedAt: string | null = isoLocal(new Date(started.getTime() - min(55)));
 
   // -- Profile / settings / status -------------------------------------------------
+  let jobRecord: CareerRecord = {
+    profile: {
+      person: { name: "Alex Morgan", headline: "Test Engineer", summary: "Tests edge AI devices.", email: "alex@example.com", links: [] },
+      skills: ["Python"], experience: [{ organization: "Acme", role: "Test Engineer", start: "2022", end: null, highlights: ["Built the device test bench"] }],
+      education: [{ institution: "State University", degree: "BSc, Computer Engineering", end: "2021" }], languages: [{ name: "English", level: "C1" }], projects: [], recorded: {},
+    },
+    events: [], recorded: [{ key: "supervisor", name: "Supervisor", lines: [{ id: "evt_r1", text: "Automated regression tests in Python.", date: dateKey(now()) }] }],
+  };
   let profile: Profile = opts.onboarding
     ? { name: "", job_title: "", focus: "", projects: [], tools: [], screen_understanding: false, autostart: true, ai_provider: "none", language: "en", setup_at: null }
     : { name: "Alex Morgan", job_title: "Test Engineer", focus: "Testing edge AI devices", projects: ["Supervisor", "Mobile AI", "Field Updates"], tools: ["VS Code", "Git", "Python", "Jira"], screen_understanding: false, autostart: true, ai_provider: "claude", language: "en", setup_at: isoLocal(new Date(started.getTime() - DAY * 3000)) };
@@ -526,6 +538,38 @@ export function createMockApi(opts: MockOptions = {}) {
     return { ...p, sessions: recent.slice().reverse(), achievements: achievements.filter((a) => a.project?.id === id) };
   }
 
+  // -- Work log (daily reports) ------------------------------------------------------
+  const wlDay = addDays(todayKey, -1);
+  const wlItem = (n: number, day: string, w: Partial<WorklogItem> & Pick<WorklogItem, "source" | "title">): WorklogItem => ({
+    id: `wl-${day}-${n}`, day, context: null, outcome: null, project: null, project_color: null, customer: null, category: "Other",
+    skills: [], minutes: null, value: "medium", state: "inferred", on_cv: false, edited: false, ...w,
+  });
+  const worklog = new Map<string, WorklogDetail>();
+  const putEntry = (day: string, raw: string, items: WorklogItem[], by: string): WorklogDetail => {
+    const id = `wle-${day}`;
+    const live = items.filter((i) => i.state !== "rejected");
+    const minutes = items.reduce((a, i) => a + (i.minutes ?? 0), 0) || null;
+    const d: WorklogDetail = { id, day, analyzed_by: by, item_count: items.length, on_cv_count: live.filter((i) => i.on_cv).length, minutes, updated_at: isoLocal(now()), raw_text: raw, items };
+    worklog.set(id, d);
+    return d;
+  };
+  putEntry(wlDay, "- Router failover re-tested with the vendor's fix, all tests passed.\n- Field device camera fault investigated from logs with the hardware team. 1 saat\n- Stock list checks.", [
+    wlItem(0, wlDay, {
+      source: "Router failover re-tested with the vendor's fix, all tests passed.",
+      title: "Re-validated multi-SSID failover on cellular routers after a vendor fix, clearing it for field deployment.",
+      context: "Edge devices at customer sites need a backup network when the primary Wi-Fi fails; the vendor had shipped a fix for the failover scenario.",
+      outcome: "All tests passed; the scenario was cleared for deployment.", project: "Field Updates", project_color: 2, category: "Testing",
+      skills: ["Network failover testing", "Test reporting"], value: "high", on_cv: true,
+    }),
+    wlItem(1, wlDay, {
+      source: "Field device camera fault investigated from logs with the hardware team. 1 saat",
+      title: "Diagnosed a camera fault on an edge AI device from system logs, ruling out the camera module and narrowing it to the board.",
+      context: "A device returned from the field with a camera description error.", project: "Supervisor", project_color: 0, category: "Investigation",
+      skills: ["Root cause analysis", "Log analysis"], minutes: 60, value: "high", on_cv: true,
+    }),
+    wlItem(2, wlDay, { source: "Stock list checks.", title: "Checked the hardware stock list.", category: "Planning", value: "low" }),
+  ], "claude");
+
   // -- Router ----------------------------------------------------------------------
   function handle(method: string, url: string, body: any): unknown {
     const u = new URL(url, "http://mock.local");
@@ -559,6 +603,10 @@ export function createMockApi(opts: MockOptions = {}) {
     }
     if ((r = m(/^\/sessions\/([^/]+)\/review$/)) && method === "POST") return reviewSession(r[1] as string, body);
     if (path === "/review" && method === "GET") return { items: reviews };
+    if (path === "/review" && method === "POST") {
+      for (const id of body.ids as string[]) if (reviews.some((x) => x.id === id)) reviewItem(id, { action: body.action });
+      return { ok: true, remaining: reviews.length };
+    }
     if ((r = m(/^\/review\/([^/]+)$/)) && method === "POST") return reviewItem(r[1] as string, body);
     if (path === "/projects" && method === "GET") return { projects };
     if ((r = m(/^\/projects\/([^/]+)\/merge$/)) && method === "POST") {
@@ -630,6 +678,16 @@ export function createMockApi(opts: MockOptions = {}) {
       cvGeneratedAt = isoLocal(now());
       return buildCV(cvGeneratedAt);
     }
+    if (path === "/cv/sections" && method === "PUT") {
+      const key = String(body.project);
+      const title = String(body.title ?? "").trim();
+      cvTitles[key] = title || key;
+      return buildCV(cvGeneratedAt);
+    }
+    if (path === "/cv/sections/suggest" && method === "POST") {
+      cvTitles["Mobile AI"] = cvTitles["Mobile AI"] ?? "Mobile Edge AI Camera Testing";
+      return buildCV(cvGeneratedAt);
+    }
     if ((r = m(/^\/cv\/bullets\/([^/]+)$/)) && method === "PATCH") {
       const b = cvExp.flatMap((e) => e.bullets).find((x) => x.id === r?.[1]);
       if (!b) throw new MockHttpError(404, "Bullet not found");
@@ -637,18 +695,62 @@ export function createMockApi(opts: MockOptions = {}) {
       b.state = "confirmed";
       return buildCV(cvGeneratedAt);
     }
+    if (path === "/calendar" && method === "GET") {
+      const end = dateKey(now());
+      const days = Array.from({ length: 180 }, (_, i) => {
+        const seconds = i % 7 > 4 ? 0 : (i * 37) % 6 * 2700;
+        const projects = seconds ? [{ id: "p1", name: "Supervisor", color: 0, active_seconds: seconds }] : [];
+        return { date: addDays(end, i - 179), active_seconds: seconds, session_count: projects.length, source: "career", projects };
+      });
+      return { end, days };
+    }
+    const sampleJob = { id: "j1", source: "Himalayas", url: "https://example.com/j1", title: "Test Engineer", company: "Acme", location: "Worldwide", posted: dateKey(now()), open_here: true, mode: "remote", types: ["full_time"], levels: ["mid"], pay: { min: 60000, max: 80000, currency: "USD", period: "year" }, text: "- Python" };
+    if (path === "/jobs" && method === "GET") return { jobs: [sampleJob], failed: [] };
+    if (path === "/job/link" && method === "POST") return sampleJob;
+    if (path === "/job/record") {
+      if (method === "PUT") jobRecord = { ...jobRecord, profile: body.profile, events: [...jobRecord.events, ...(body.event ? [body.event] : [])] };
+      return jobRecord;
+    }
     if (path === "/profile" && method === "GET") return profile;
     if (path === "/profile" && method === "PUT") {
       profile = { ...body, setup_at: profile.setup_at ?? isoLocal(now()) };
       settings.ai.provider = profile.ai_provider;
       return profile;
     }
+    if (path === "/ai/assistants" && method === "GET") return [{ provider: "claude-code", label: "Claude Code", model: "" }];
     if (path === "/settings" && method === "GET") return settings;
     if (path === "/settings" && method === "PUT") {
       settings = body;
       return settings;
     }
     if (path === "/analyze" && method === "POST") return { analyzed: 0, pending: 0 };
+    if (path === "/worklog" && method === "GET")
+      return { entries: [...worklog.values()].sort((a, b) => b.day.localeCompare(a.day)).map(({ raw_text: _r, items: _i, ...e }) => e) };
+    if (path === "/worklog" && method === "POST") {
+      const text = String(body?.text ?? "").trim();
+      const lines = text.split("\n").map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter((l) => l.length >= 3 && !/^\d{1,2}[./]\d{1,2}[./]\d{4}$/.test(l));
+      if (!lines.length) throw new MockHttpError(400, "No work items found in the report. Put each item on its own line.");
+      const day = String(body?.date || todayKey);
+      return putEntry(day, text, lines.map((l, n) => wlItem(n, day, { source: l, title: l })), "rules");
+    }
+    if ((r = m(/^\/worklog\/items\/([^/]+)$/)) && method === "PATCH") {
+      const entry = [...worklog.values()].find((e) => e.items.some((i) => i.id === r?.[1]));
+      const it = entry?.items.find((i) => i.id === r?.[1]);
+      if (!entry || !it) throw new MockHttpError(404, "That report line no longer exists.");
+      for (const k of ["title", "context", "outcome", "project", "customer"] as const) if (k in body) { it[k] = body[k] || (k === "title" ? it.title : null); it.edited = true; }
+      if (body.value) it.value = body.value;
+      if (body.on_cv != null) { it.on_cv = !!body.on_cv; if (it.on_cv) it.state = "confirmed"; }
+      if (body.state) { it.state = body.state; if (it.state === "rejected") it.on_cv = false; }
+      if (it.edited && it.state === "inferred") it.state = "confirmed";
+      putEntry(entry.day, entry.raw_text, entry.items, entry.analyzed_by);
+      return it;
+    }
+    if ((r = m(/^\/worklog\/([^/]+)$/))) {
+      const e = worklog.get(r[1] as string);
+      if (!e) throw new MockHttpError(404, "That report no longer exists.");
+      if (method === "GET") return e;
+      if (method === "DELETE") { worklog.delete(e.id); return { ok: true }; }
+    }
     throw new MockHttpError(404, `No mock for ${method} ${path}`);
   }
 

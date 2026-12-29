@@ -11,6 +11,39 @@ import { useLast, useNow } from "../lib/hooks";
 import { addDays, dateKey, formatDuration, formatLongDate, formatRange, formatTime, minutesOfDay, projectColor } from "../lib/format";
 
 const PX = 1.7;
+const MIN_H = 30; // a block is never shorter than one line of text
+const GAP = 4;    // between two blocks that would otherwise touch
+
+type Placed = { s: Session; a: number; top: number; h: number };
+
+/** Places each block at its start time, pushing it below the one before when a short
+ *  session would otherwise sit underneath it. The axis is pushed by the same amount, so a
+ *  time label never drifts away from the blocks around it. */
+function place(sessions: Session[], t0: number, endOf: (s: Session) => number) {
+  const placed: Placed[] = [];
+  const shifts: { at: number; shift: number }[] = [{ at: -Infinity, shift: 0 }];
+  let shift = 0;
+  let floor = -Infinity;
+  for (const s of sessions) {
+    const a = minutesOfDay(s.start);
+    const b = endOf(s);
+    let top = (a - t0) * PX + 3 + shift;
+    if (top < floor + GAP) {
+      shift += floor + GAP - top;
+      top = floor + GAP;
+      shifts.push({ at: a, shift });
+    }
+    const h = Math.max(MIN_H, (b - a) * PX - 6);
+    placed.push({ s, a, top, h });
+    floor = top + h;
+  }
+  const y = (m: number) => {
+    let sh = 0;
+    for (const p of shifts) if (p.at <= m) sh = p.shift;
+    return (m - t0) * PX + sh;
+  };
+  return { placed, y, bottom: floor };
+}
 
 function SessionSheet({ session, onClose }: { session: Session; onClose: () => void }) {
   const [raw, setRaw] = useState(false);
@@ -142,7 +175,10 @@ export default function TimelinePage() {
   const now = useNow(15_000);
   const close = useCallback(() => setOpenId(null), []);
 
-  const sessions = useMemo(() => (q.data?.sessions ?? []).filter((s) => s.state !== "rejected"), [q.data]);
+  const sessions = useMemo(
+    () => (q.data?.sessions ?? []).filter((s) => s.state !== "rejected").sort((x, z) => x.start.localeCompare(z.start)),
+    [q.data],
+  );
   const endOf = (s: Session) => (s.is_open ? Math.max(minutesOfDay(s.end), minutesOfDay(now)) : minutesOfDay(s.end));
   const selected = (q.data?.sessions ?? []).find((s) => s.id === openId) ?? null;
   const shown = useLast(selected);
@@ -155,7 +191,8 @@ export default function TimelinePage() {
     const t1 = Math.max(Math.ceil(last / 60) * 60, t0 + 180);
     const hours: number[] = [];
     for (let h = t0; h <= t1; h += 60) hours.push(h);
-    return { t0, t1, hours };
+    const { placed, y, bottom } = place(sessions, t0, endOf);
+    return { t0, t1, hours, placed, y, height: Math.max(y(t1), bottom + 6) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessions, now]);
 
@@ -163,7 +200,7 @@ export default function TimelinePage() {
     <Page eyebrow={formatLongDate(date)} title="Timeline" lede="Every session, and exactly what it was based on.">
       <div className="datebar in">
         <button className="icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>‹</button>
-        <input type="date" className="field datepick" aria-label="Pick a day" value={date} max={todayKey} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        <input type="date" id="timeline-date" name="date" className="field datepick" aria-label="Pick a day" value={date} max={todayKey} onChange={(e) => e.target.value && setDate(e.target.value)} />
         <button className="icon-btn" aria-label="Next day" disabled={date >= todayKey} onClick={() => setDate(addDays(date, 1))}>›</button>
         {date !== todayKey && <button className="link" onClick={() => setDate(todayKey)}>Today</button>}
       </div>
@@ -178,24 +215,21 @@ export default function TimelinePage() {
         </EmptyState>
       ) : (
         <div className="tl in">
-          <div className="tl-axis" style={{ height: (layout.t1 - layout.t0) * PX }}>
+          <div className="tl-axis" style={{ height: layout.height }}>
             {layout.hours.map((h) => (
-              <span key={h} className="num" style={{ top: (h - layout.t0) * PX }}>{String(Math.floor(h / 60) % 24).padStart(2, "0")}:00</span>
+              <span key={h} className="num" style={{ top: layout.y(h) }}>{String(Math.floor(h / 60) % 24).padStart(2, "0")}:00</span>
             ))}
           </div>
-          <div className="tl-track" style={{ height: (layout.t1 - layout.t0) * PX }}>
-            {layout.hours.map((h) => <div key={h} className="hr" style={{ top: (h - layout.t0) * PX }} />)}
-            {sessions.map((s, i) => {
-              const a = minutesOfDay(s.start);
-              const b = endOf(s);
-              const top = (a - layout.t0) * PX + 3;
-              const h = Math.max(30, (b - a) * PX - 6);
-              const prev = sessions[i - 1];
-              const gap = prev ? a - endOf(prev) : 0;
+          <div className="tl-track" style={{ height: layout.height }}>
+            {layout.hours.map((h) => <div key={h} className="hr" style={{ top: layout.y(h) }} />)}
+            {layout.placed.map(({ s, a, top, h }, i) => {
+              const prev = layout.placed[i - 1];
+              const gap = prev ? a - endOf(prev.s) : 0;
+              const brkTop = prev ? prev.top + prev.h + GAP : 0;
               return (
                 <div key={s.id}>
-                  {prev && gap >= 20 && (
-                    <div className="brk" style={{ top: (a - gap - layout.t0) * PX + 3, height: gap * PX - 6 }}>
+                  {prev && gap >= 20 && top - GAP - brkTop >= 24 && (
+                    <div className="brk" style={{ top: brkTop, height: top - GAP - brkTop }}>
                       Break · {formatDuration(gap * 60)}
                     </div>
                   )}

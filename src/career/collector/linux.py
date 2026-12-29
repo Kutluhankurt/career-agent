@@ -14,6 +14,9 @@ import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
+
+import psutil
 
 from career.collector.base import ActiveWindow, ActivityCollector
 
@@ -22,6 +25,75 @@ log = logging.getLogger(__name__)
 _ACTIVE_RE = re.compile(r"window id # (0x[0-9a-fA-F]+)")
 _PROP_RE = re.compile(r"^(?P<name>[A-Z_]+)\([A-Z0-9_]+\)\s*=\s*(?P<value>.*)$")
 _QUOTED_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+TERMINALS = {"gnome-terminal-server", "konsole", "xterm", "uxterm", "kitty", "alacritty", "tilix", "terminator",
+             "xfce4-terminal", "mate-terminal", "lxterminal", "qterminal", "wezterm-gui", "foot", "urxvt", "yakuake",
+             "guake", "ptyxis", "kgx"}
+
+
+def terminal_cwd(pid: int | None) -> str | None:
+    """Working folder of the program in the terminal tab typed in last (the focused tab).
+
+    A terminal window hosts every tab's shell. Reading from a tab's pseudo-terminal
+    updates its access time, so the most recently read one is where the user types.
+    Only the folder path is read, never what the tab shows.
+    """
+    if not pid:
+        return None
+    try:
+        tabs: dict[str, list[psutil.Process]] = {}
+        for proc in psutil.Process(pid).children(recursive=True):
+            try:
+                tty = proc.terminal()
+            except psutil.Error:
+                continue
+            if tty:
+                tabs.setdefault(tty, []).append(proc)
+        if not tabs:
+            return None
+        tty = max(tabs, key=lambda t: _atime(t))
+        procs = tabs[tty]
+        foreground = _tpgid(procs[0].pid)
+        proc = next((p for p in procs if p.pid == foreground), procs[0])
+        return proc.cwd()
+    except (psutil.Error, OSError):
+        return None
+
+
+def _atime(path: str) -> float:
+    try:
+        return os.stat(path).st_atime
+    except OSError:
+        return 0.0
+
+
+def _tpgid(pid: int) -> int | None:
+    """The foreground process group of a process's terminal (/proc/<pid>/stat, field 8)."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return parse_tpgid(stat)
+
+
+def parse_tpgid(stat: str) -> int | None:
+    fields = stat[stat.rfind(")") + 2:].split()  # the command name may contain spaces and ")"
+    try:
+        return int(fields[5])
+    except (IndexError, ValueError):
+        return None
+
+
+def workspace_for(cwd: str) -> str | None:
+    """The repository a folder belongs to, else the folder itself; nothing for the home folder."""
+    path, home = Path(cwd), Path.home()
+    for folder in (path, *path.parents):
+        if folder == home or folder == folder.parent:
+            break
+        if (folder / ".git").exists():
+            return folder.name
+    return path.name if path != home and home in path.parents else None
 
 
 def _unescape(value: str) -> str:
@@ -139,7 +211,14 @@ class LinuxCollector(ActivityCollector):
         pid = int(pid_raw) if isinstance(pid_raw, str) and pid_raw.isdigit() else None
         process = self.process_name(pid)
         app = wm_class[-1] if isinstance(wm_class, list) and wm_class else process
-        return ActiveWindow(application=app, title=title, pid=pid, process=process, extra={"window_id": wid})
+        extra: dict = {"window_id": wid}
+        if process in TERMINALS:
+            # a tab's title often names the task, not the folder ("Claude Code", "Fix login"):
+            # the folder its program runs in says which project it is
+            cwd = terminal_cwd(pid)
+            if cwd:
+                extra.update(cwd=cwd, workspace=workspace_for(cwd))
+        return ActiveWindow(application=app, title=title, pid=pid, process=process, extra=extra)
 
     def get_idle_time(self) -> float | None:
         if self._display and self._info:

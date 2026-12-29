@@ -130,6 +130,12 @@ export const Icons = {
       <path d="M4 10h16M9 3v4M15 3v4" />
     </svg>
   ),
+  log: (
+    <svg {...ico} aria-hidden>
+      <path d="M6 4h12v16H6z" />
+      <path d="M9 8h6M9 12h6M9 16h3" />
+    </svg>
+  ),
   review: (
     <svg {...ico} aria-hidden>
       <circle cx="12" cy="12" r="8" />
@@ -146,6 +152,27 @@ export const Icons = {
     <svg {...ico} aria-hidden>
       <path d="M7 3h7l4 4v14H7z" />
       <path d="M10 12h5M10 16h5" />
+    </svg>
+  ),
+  calendar: (
+    <svg {...ico} aria-hidden>
+      <path d="M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM5 16h3v3H5zM10.5 16h3v3h-3z" />
+    </svg>
+  ),
+  job: (
+    <svg {...ico} aria-hidden>
+      <rect x="4" y="8" width="16" height="11" rx="2.5" />
+      <path d="M9 8V5h6v3M4 13h16" />
+    </svg>
+  ),
+  check: (
+    <svg {...ico} aria-hidden>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  ),
+  cross: (
+    <svg {...ico} aria-hidden>
+      <path d="m6.5 6.5 11 11M17.5 6.5l-11 11" />
     </svg>
   ),
   more: (

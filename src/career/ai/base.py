@@ -28,6 +28,15 @@ class PolishedBullets(BaseModel):
     bullets: list[PolishedBullet]
 
 
+class SectionTitle(BaseModel):
+    index: int       # the section's index as given
+    cv_title: str    # the new, outsider-readable title
+
+
+class SectionTitles(BaseModel):
+    titles: list[SectionTitle]
+
+
 class Summary(BaseModel):
     text: str = Field(max_length=800)
 
@@ -97,6 +106,10 @@ class AIProvider(ABC):
     def generate_cv(self, bullets: list[dict[str, str]]) -> list[PolishedBullet]:
         result = self.structured(prompts.CV_SYSTEM, prompts.cv_user(bullets), PolishedBullets, effort="medium")
         return result.bullets
+
+    def cv_section_titles(self, sections: list[dict[str, Any]]) -> list[SectionTitle]:
+        result = self.structured(prompts.CV_TITLES_SYSTEM, prompts.cv_titles_user(sections), SectionTitles, effort="low")
+        return result.titles
 
 
 class FakeProvider(AIProvider):

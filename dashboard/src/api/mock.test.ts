@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { dateKey } from "../lib/format";
 import { createMockApi, MockHttpError, MockUnreachable, type MockApi } from "./mock";
-import type { CV, MemoryResponse, Project, ReviewItem, Session, Settings, Status, Today } from "./types";
+import type { CV, MemoryResponse, Project, ReviewItem, Session, Settings, Status, Today, WorklogDetail, WorklogEntry, WorklogItem } from "./types";
 
 // A fixed Wednesday afternoon so schedule-dependent assertions are stable.
 const NOW = new Date(2026, 9, 14, 16, 20, 0);
@@ -59,6 +59,14 @@ describe("mock API", () => {
     const after = await get<Status>("/status");
     expect(after.review_count).toBe(4);
     expect(after.memory_count).toBe(before.memory_count + 1);
+  });
+
+  it("confirms or rejects the whole queue at once", async () => {
+    const { items } = await get<{ items: ReviewItem[] }>("/review");
+    const ids = items.map((i) => i.id);
+    expect(await post("/review", { action: "reject", ids: ids.slice(0, 2) })).toEqual({ ok: true, remaining: 3 });
+    expect(await post("/review", { action: "confirm", ids })).toEqual({ ok: true, remaining: 0 });
+    expect((await get<Status>("/status")).review_count).toBe(0);
   });
 
   it("rejects and answers questions", async () => {
@@ -144,6 +152,18 @@ describe("mock API", () => {
     const saved = await api.request<Settings>("PUT", "/api/settings", { ...s, privacy: { ...s.privacy, browser_tracking: false } });
     expect(saved.privacy.browser_tracking).toBe(false);
     await expect(post<{ analyzed: number }>("/analyze")).resolves.toEqual({ analyzed: 0, pending: 0 });
+  });
+
+  it("reads a pasted report and puts lines on the CV", async () => {
+    const list = await get<{ entries: WorklogEntry[] }>("/worklog");
+    expect(list.entries).toHaveLength(1);
+    const d = await post<WorklogDetail>("/worklog", { text: "09.12.2026\n- Tested router failover\n-Checked logs", date: "2026-12-09" });
+    expect(d.items.map((i) => i.title)).toEqual(["Tested router failover", "Checked logs"]);
+    const it0 = await api.request<WorklogItem>("PATCH", `/api/worklog/items/${d.items[0]!.id}`, { on_cv: true });
+    expect(it0.state).toBe("confirmed");
+    expect((await get<WorklogDetail>(`/worklog/${d.id}`)).on_cv_count).toBe(1);
+    await api.request("DELETE", `/api/worklog/${d.id}`);
+    expect((await get<{ entries: WorklogEntry[] }>("/worklog")).entries).toHaveLength(1);
   });
 
   it("can simulate an unreachable server", async () => {

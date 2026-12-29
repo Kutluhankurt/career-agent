@@ -43,6 +43,8 @@ class ContextPacket(BaseModel):
     active_minutes: int
     applications: dict[str, int]   # app -> minutes
     window_titles: list[str]
+    subjects: list[str] = Field(default_factory=list)          # what the windows were about, most time first
+    topics: dict[str, int] = Field(default_factory=dict)       # kind of work the titles' words suggest → minutes
     sites: list[str]
     workspaces: list[str]
     projects: list[str] = Field(default_factory=list)   # known project names (filled by the project engine)
@@ -55,7 +57,8 @@ class ContextPacket(BaseModel):
 
     def evidence_vocabulary(self) -> set[str]:
         """Everything an analysis may cite as evidence. Anything else is invented."""
-        vocab = {*self.applications, *self.sites, *self.workspaces, *self.files, *self.commands, *self.tickets}
+        vocab = {*self.applications, *self.sites, *self.workspaces, *self.files, *self.commands, *self.tickets,
+                 *self.subjects, *self.window_titles}
         for g in self.git:
             vocab.add(g.repository)
             for c in g.commits:
@@ -113,6 +116,8 @@ def build_context(session: WorkSession, events: list[Event], profile: ProfileCon
         active_minutes=round(session.active_seconds / 60),
         applications={app: max(1, round(sec / 60)) for app, sec in session.applications.items()},
         window_titles=session.titles,
+        subjects=list(session.subjects),
+        topics={t: max(1, round(sec / 60)) for t, sec in session.topics.items()},
         sites=sorted(sites, key=sites.get, reverse=True),
         workspaces=list(session.workspaces),
         files=list(files)[:25],

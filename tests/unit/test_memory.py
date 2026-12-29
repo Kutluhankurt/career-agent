@@ -210,6 +210,20 @@ def test_reports_today_and_insights(seeded):
     assert AchievementRow
 
 
+def test_personal_time_is_left_out_of_the_work_day(seeded):
+    from career.database.models import AnalysisRow
+
+    store = MemoryStore(seeded)
+    before = Reports(seeded).today(day.DAY)
+    row = store.analyses(since_day=day.DAY.isoformat(), until_day=day.DAY.isoformat())[0]
+    row.category = "Personal"
+    store.save(row)
+    after = Reports(seeded).today(day.DAY)
+    assert after["session_count"] == before["session_count"] - 1
+    assert abs(after["active_seconds"] - (before["active_seconds"] - row.active_seconds)) <= 1
+    assert store.get(AnalysisRow, row.session_id).category == "Personal"
+
+
 def test_profile_setup_time_keeps_timezone(home):
     from datetime import datetime, timezone
 

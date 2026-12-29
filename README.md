@@ -4,7 +4,7 @@
 
 ### Your work, remembered.
 
-**A local-first AI agent that quietly turns your everyday computer work into a living career record and a CV where every line is backed by real evidence.**
+**A local-first AI agent that quietly turns your everyday computer work into a living career record and a CV where every line is backed by real evidence. Then it tailors that CV to the job you want.**
 
 [![CI](https://github.com/Kutluhankurt/career-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Kutluhankurt/career-agent/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -13,7 +13,7 @@
 ![Local-first](https://img.shields.io/badge/data-stays%20on%20your%20machine-2ea44f)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-ff69b4)](#-help-build-it)
 
-<img src="docs/images/today.png" alt="Today view: meaningful work, live session, skills and what needs review" width="820">
+<img src="docs/images/today.gif" alt="A tour: today, timeline, calendar, CV and job suggestions" width="820">
 
 </div>
 
@@ -56,16 +56,24 @@ screenshots, passwords, microphone or camera.
 
 **🧩 Understands sessions**
 500 raw events become ~12 meaningful work sessions, with deterministic rules first and AI only where the rules are unsure.
+It reads what a window is *about*, not which app shows it: a test report in your mail, a field-test Slack channel
+or a project folder all count as that work.
 
 **🧠 Remembers your career**
 Projects, skills and achievements grow into a **Career Memory** with a truth state on every
 fact: *observed · inferred · confirmed · rejected*.
+
+**📅 Shows your year at a glance**
+A calendar of the last six months: which days you worked, for how long and on which projects.
 
 </td>
 <td width="50%" valign="top">
 
 **✅ Learns from you**
 A 30-second daily review (`Y` / `E` / `N`) confirms what it understood. Once you've confirmed a pattern, it stops asking.
+
+**📝 Reads your daily report**
+Paste the report you send your manager. Each line becomes CV material you can edit, keep or leave out.
 
 **📄 Proves it**
 A CV in Markdown, Word, PDF or JSON. Hover any line in the dashboard to see what backs it.
@@ -78,35 +86,66 @@ Local SQLite, no account, no cloud. Export, back up or delete everything with on
 </tr>
 </table>
 
+### 🎯 A CV for one job posting
+
+<div align="center">
+<img src="docs/images/job-cv.gif" alt="Picking a posting, answering what is missing and getting the CV" width="820">
+</div>
+
+Pick a suggestion, paste a link, or press the **Prepare CV** bookmark on a posting you have open (LinkedIn and Indeed too).
+Career Agent shows what you have and what is missing, asks only for what that posting needs, then gives you a CV of at most
+two pages to save as PDF. It never applies for you, and it needs no API key, account or AI.
+
+<details>
+<summary><b>Where the suggestions come from, and the bookmark</b></summary>
+
+- Suggestions come from open job feeds: Himalayas, Remotive, Jobicy, Remote OK and Arbeitnow. Four of them list remote jobs
+  only, and Arbeitnow is mostly Germany. For office and hybrid jobs elsewhere, use the LinkedIn and Indeed search links with the bookmark.
+- Cards show remote / hybrid / on-site, job type, level and pay only when the site states them.
+- To add the bookmark, open **Job CV** and drag **Prepare CV** to your bookmarks bar, or copy its code by hand.
+- The bookmark reads only the posting you have open, and only when you press it. Career Agent never fetches LinkedIn or
+  Indeed pages itself. LinkedIn's terms discourage tools that read its pages, so using the bookmark there is your choice;
+  pasting the text always works.
+- It is confirmed on LinkedIn; on Indeed it has only been tried on a sample page.
+</details>
+
 ## A look inside
 
 <table>
 <tr>
-<td><img src="docs/images/timeline.png" alt="Timeline with session detail and raw observations"></td>
-<td><img src="docs/images/cv.png" alt="CV with evidence connectors"></td>
+<td><img src="docs/images/timeline.gif" alt="Timeline with session detail and raw observations"></td>
+<td><img src="docs/images/cv.gif" alt="CV with evidence connectors"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Timeline</b>: every session, and exactly what it was based on</sub></td>
 <td align="center"><sub><b>CV</b>: point at a line to see what proves it</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/review.png" alt="Review card"></td>
-<td><img src="docs/images/memory-dark.png" alt="Career Memory in dark mode"></td>
+<td><img src="docs/images/review.gif" alt="Review card"></td>
+<td><img src="docs/images/memory.gif" alt="Career Memory in dark mode"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Review</b>: confirm, edit or reject in seconds</sub></td>
 <td align="center"><sub><b>Career Memory</b>: projects, skills, achievements (dark mode)</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/report.gif" alt="A pasted daily report becoming CV material"></td>
+<td><img src="docs/images/calendar.gif" alt="Calendar of active days and the projects of a day"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Report</b>: paste your daily report, choose what goes on the CV</sub></td>
+<td align="center"><sub><b>Calendar</b>: when you worked in the last six months, and on what</sub></td>
 </tr>
 </table>
 
 <details>
 <summary><b>More: Insights and phone layout</b></summary>
 <br>
-<img src="docs/images/insights.png" alt="Weekly insights" width="620">
-<img src="docs/images/phone.png" alt="Phone layout" width="240">
+<img src="docs/images/insights.gif" alt="Weekly insights" width="620">
+<img src="docs/images/phone.gif" alt="Phone layout" width="240">
 </details>
 
-<sub>Screenshots use the bundled demo data (`scripts/seed_demo.py`).</sub>
+<sub>Recordings use made-up people, projects and job postings.</sub>
 
 ## Quick start
 
@@ -114,9 +153,26 @@ Local SQLite, no account, no cloud. Export, back up or delete everything with on
 git clone https://github.com/Kutluhankurt/career-agent.git
 cd career-agent
 ./scripts/install.sh            # macOS / Linux, installs the `career` command (no root)
-career setup                    # role, projects, tools, AI provider: 1 minute
+career setup                    # role, projects, tools, which AI helps: 1 minute
 career start                    # starts observing in the background
 ```
+
+### AI without an API key
+
+If you already use **Claude Code** or **Codex**, Career Agent uses them: same sign-in, same subscription,
+no API key and no extra cost. `career setup` (and the dashboard's first run) lists what it finds on your
+computer first, then **Ollama** if you have a model pulled; an API key is only the last option, and
+"rules only" works fully offline.
+
+| Choice | What it needs |
+|---|---|
+| Claude Code | `claude` installed and signed in (Sonnet by default, a few calls a day) |
+| Codex | `codex` installed and signed in (`codex login`) |
+| Ollama | Ollama running with a model pulled, e.g. `ollama pull qwen2.5:7b`. Nothing leaves the computer |
+| Claude / OpenAI / Gemini API | an API key with credit, stored in your OS keychain |
+| Rules only | nothing |
+
+Change it any time with `career config ai`; it sends one test request so a missing sign-in shows up right away.
 
 <details>
 <summary>Windows, AI extras and development installs</summary>
@@ -126,7 +182,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
 ```bash
-CAREER_AGENT_EXTRAS=claude ./scripts/install.sh   # or openai, gemini, all-ai
+CAREER_AGENT_EXTRAS=claude ./scripts/install.sh   # API SDKs only: openai, gemini, all-ai (Claude Code / Codex need none)
 uv sync --extra claude && uv run career --help    # run from the checkout without installing
 ```
 
@@ -164,8 +220,8 @@ CAREER_AGENT_HOME=/tmp/demo uv run career dashboard
 | `career analyze --week` · `--month` | what you worked on, skills that grew, achievements, patterns |
 | `career skills` · `projects` · `achievements` · `memory` | Career Memory |
 | `career cv [--format md\|pdf\|docx\|json] [--regenerate]` | your evidence-backed CV |
-| `career dashboard` | local web UI |
-| `career config` · `config ai` · `config set section.key value` | settings, AI provider, keychain key |
+| `career dashboard` | local web UI, including Calendar, daily Report and Job CV |
+| `career config` · `config ai` · `config set section.key value` | settings; which AI helps (assistants on this computer first, API key last) |
 | `career export --format json\|csv\|md` · `import` · `backup` · `restore` | your data, portable |
 | `career autostart on\|off` | start at login |
 </details>
@@ -187,9 +243,12 @@ CAREER_AGENT_HOME=/tmp/demo uv run career dashboard
 ```
 
 - **Rules before AI.** Sessions, projects and a first classification are deterministic, so it works fully offline and costs nothing.
+- **Content over apps.** Your repositories, project folders and the product names from your setup answers are recognised in
+  any window title; work words in Turkish or English ("test results", "hata", "rapor") hint at the kind of work.
+  Repositories you create or clone during the day are picked up within 5 minutes.
 - **AI is a guest, not the source of truth.** It receives one structured context packet per session, must answer in a strict schema, and anything it cites that isn't in the context is thrown away.
 - **Evidence or it didn't happen.** Achievements need a real story (problem → investigation → implementation → testing → verification), and impact numbers come only from you.
-- **Pluggable providers.** Claude, OpenAI, Gemini, local models through Ollama, or none at all.
+- **Pluggable providers.** Claude Code, Codex and Ollama on your computer first; Claude, OpenAI or Gemini APIs; or none at all.
 
 More detail: [ROADMAP.md](ROADMAP.md) (status) · [docs/DASHBOARD_UX.md](docs/DASHBOARD_UX.md) (UI/UX) · [docs/API.md](docs/API.md) (local API) · [docs/ROADMAP.txt](docs/ROADMAP.txt) (master plan)
 
@@ -206,6 +265,13 @@ Titles that look like secrets (`sk-…`, `ghp_…`, `password=…`) are redacted
 Incognito windows, password managers and apps you exclude are stored only as "Private".
 `career pause` stops everything. API keys live in your OS keychain, never in files or logs.
 
+When an AI helps, it receives only one session's context packet: titles, file names, commits, counts. Claude Code
+and Codex run headless in an empty temporary folder with no tools, so they can't read or change anything on disk.
+Pick Ollama or "rules only" to keep everything on the machine. A daily report you paste is also read by the AI you chose.
+
+Looking for jobs sends only your search words and country, and only to Himalayas; the other feeds are downloaded and
+filtered on your computer. Pasting a link opens that page. Your record and your CV are never sent to a job site.
+
 ## 🤝 Help build it
 
 **Career Agent is young, open source, and I'd love your help.** Whether you want to fix a typo or
@@ -216,7 +282,8 @@ build a whole new collector, you're welcome here. Some places where help would m
 - 🧭 **Wayland support.** Native Wayland windows aren't visible today (GNOME / KDE extensions?).
 - 🧩 **New context sources.** Browser extension, IDE plugins, Jira / GitHub / Linear integrations (optional, never required).
 - 🧠 **Smarter understanding.** Better session rules, achievement detection, skill taxonomy, prompts.
-- 🌍 **Translations.** The UI is English-first; Turkish (and more) is planned.
+- 🌍 **Translations.** Calendar and Job CV speak English and Turkish; the other pages are English only for now.
+- 💼 **Job feeds.** Open, key-free sources with office and hybrid jobs, for any country.
 - 🎨 **Design & UX.** The dashboard aims for calm and simple. Ideas and polish welcome.
 - 📦 **Packaging.** Signed binaries, Homebrew, winget, AUR.
 
@@ -235,7 +302,7 @@ If Career Agent sounds useful to you, a ⭐ helps others find it.
 
 ## Project status
 
-The full plan (Sprints 1–11) is implemented. Linux is tested end-to-end (150 Python + 26 UI tests,
+The full plan (Sprints 1–11) is implemented. Linux is tested end-to-end (291 Python + 62 UI tests,
 platform smoke tests, standalone binary). Windows and macOS collectors are written and covered by CI unit
 tests, but haven't had real-world use yet. See [ROADMAP.md](ROADMAP.md) for the honest checklist.
 
@@ -258,10 +325,10 @@ src/career/
 ├── events/       event model, app-name normalizer, privacy filters
 ├── analysis/     signals, Session Engine, context builder, classifier
 ├── ai/           provider interface: Claude, OpenAI, Gemini, Local; keychain
-├── career/       Career Memory: projects, skills, achievements, review, CV
+├── career/       Career Memory: projects, skills, achievements, review, CV, CV record, job feeds
 ├── server/       FastAPI local API + built dashboard
 └── …             database, config, profile, agent, autostart, data
-dashboard/        React + Vite + TypeScript UI
+dashboard/        React + Vite + TypeScript UI (src/engine matches a posting and prepares the CV)
 ```
 </details>
 

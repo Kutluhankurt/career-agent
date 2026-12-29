@@ -184,6 +184,15 @@ def import_(file: Path = typer.Argument(..., exists=True, dir_okay=False)) -> No
     system_cmds.import_(file)
 
 
+@app.command("import-tracefolio")
+def import_tracefolio(
+    folder: Path = typer.Argument(..., exists=True, file_okay=False),
+    replace: bool = typer.Option(False, "--replace", help="Overwrite the CV record you already have."),
+) -> None:
+    """Copy your Tracefolio profile into the CV record, once."""
+    system_cmds.import_tracefolio(folder, replace)
+
+
 @app.command()
 def backup(output: Path = typer.Option(None, "--output", "-o", help="Folder for the backup zip.")) -> None:
     """Create career-backup-YYYY-MM-DD.zip (database + config, no secrets)."""

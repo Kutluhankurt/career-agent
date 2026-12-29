@@ -100,6 +100,11 @@ class Git:
         out = self._run(*args)
         return parse_log(out or "")
 
+    def commits_after(self, when: datetime, limit: int = 20) -> list[Commit]:
+        out = self._run("log", "--numstat", "--no-merges", "--date=iso-strict", "--format=\x1e%H\x1f%an\x1f%aI\x1f%s",
+                        f"--since={when.isoformat()}", f"--max-count={limit}")
+        return [c for c in parse_log(out or "") if c.timestamp >= when]
+
 
 def parse_log(output: str) -> list[Commit]:
     commits: list[Commit] = []
@@ -127,9 +132,20 @@ class GitWatcher:
 
         from career.events.models import utc_now
 
-        self.repos = {r.name: r for r in repos}
+        self.repos = {r.name: r for r in repos}  # by name; copies share a name, so this can hold fewer
+        self._known = set(repos)                   # every path, for telling new repositories apart
         self._state: dict[Path, tuple[str | None, str | None]] = {}
-        self._since = utc_now() - timedelta(minutes=2)  # git times have 1 s resolution
+        self._started = utc_now()
+        self._since = self._started - timedelta(minutes=2)  # git times have 1 s resolution
+
+    def add(self, repos: list[Path]) -> list[Path]:
+        """Start knowing repositories created or cloned while the agent runs; returns the new ones."""
+        new = [r for r in repos if r not in self._known]
+        if new:
+            self._known = self._known | set(new)
+            # replaced, not mutated: repo_for may be iterating on another thread
+            self.repos = {**self.repos, **{r.name: r for r in new}}
+        return new
 
     def repo_for(self, name_or_path: str) -> Path | None:
         p = Path(name_or_path)
@@ -147,24 +163,33 @@ class GitWatcher:
             return []
         previous = self._state.get(repo)
         self._state[repo] = (branch, head)
-        if previous is None:
-            return []  # first look: remember, don't report history as new work
         events: list[Event] = []
-        old_branch, old_head = previous
+        if previous is None:
+            # first look: history is not new work, but commits made since the agent
+            # started are (a repo can become active only after its first commits)
+            new = git.commits_after(self._started)
+        else:
+            old_branch, old_head = previous
+            new = self._changes(git, repo, branch, old_branch, old_head, head, events)
+        for c in reversed(new):
+            events.append(Event(
+                timestamp=c.timestamp, type=EventType.GIT_ACTIVITY, application="Git", window_title=c.message,
+                metadata={
+                    "kind": "commit", "repository": repo.name, "path": str(repo), "branch": branch, "hash": c.hash[:12],
+                    "message": c.message, "files": c.files[:50], "added": c.added, "removed": c.removed,
+                },
+            ))
+        return events
+
+    def _changes(self, git: Git, repo: Path, branch: str | None, old_branch: str | None, old_head: str | None,
+                 head: str, events: list[Event]) -> list[Commit]:
+        """Records a branch switch in events; returns the commits made since the last look."""
         if branch != old_branch:
             events.append(Event(type=EventType.GIT_ACTIVITY, application="Git", metadata={
                 "kind": "branch_switch", "repository": repo.name, "path": str(repo), "branch": branch, "from_branch": old_branch,
             }))
-        if head != old_head:
-            # only commits made while the agent was watching (a branch switch can
-            # otherwise surface someone else's history as "new")
-            new = [c for c in git.commits_since(old_head) if c.timestamp >= self._since]
-            for c in reversed(new):
-                events.append(Event(
-                    timestamp=c.timestamp, type=EventType.GIT_ACTIVITY, application="Git", window_title=c.message,
-                    metadata={
-                        "kind": "commit", "repository": repo.name, "path": str(repo), "branch": branch, "hash": c.hash[:12],
-                        "message": c.message, "files": c.files[:50], "added": c.added, "removed": c.removed,
-                    },
-                ))
-        return events
+        if head == old_head:
+            return []
+        # only commits made while the agent was watching (a branch switch can
+        # otherwise surface someone else's history as "new")
+        return [c for c in git.commits_since(old_head) if c.timestamp >= self._since]

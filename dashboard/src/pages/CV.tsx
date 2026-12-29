@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { errorMessage, MOCK } from "../api/client";
-import { usePatchBullet, useRegenerateCV, useCV } from "../api/hooks";
+import { usePatchBullet, useRegenerateCV, useCV, useSetSectionTitle, useSuggestSectionTitles } from "../api/hooks";
 import type { CV, CVBullet, Evidence } from "../api/types";
 import { useToast } from "../components/Toast";
 import { EmptyState, ErrorNote, Page, Skeleton, Dot } from "../components/ui";
@@ -18,6 +18,51 @@ function toMarkdown(cv: CV): string {
   for (const e of cv.experience) lines.push("", `### ${e.project}`, ...e.bullets.map((b) => `- ${b.text}`));
   lines.push("", "## Skills", cv.skills.join(", "), "");
   return lines.join("\n");
+}
+
+/** A section heading as a reader outside the company sees it. Click to rename; the internal
+ *  name stays visible underneath so it is clear which project the section is. */
+function SectionTitle({ title, internal, color }: { title: string; internal: string; color: number }) {
+  const set = useSetSectionTitle();
+  const { show } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(title);
+  const save = () => {
+    const next = value.trim();
+    if (next === title) return setEditing(false);
+    set.mutate({ project: internal, title: next }, {
+      onSuccess: () => { setEditing(false); show("Section renamed"); },
+      onError: (e) => show(errorMessage(e)),
+    });
+  };
+  if (editing) {
+    return (
+      <form className="pj pj-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Dot color={projectColor(color)} />
+        <input
+          className="field"
+          id={`section-${internal}`}
+          name="section-title"
+          aria-label={`Title for ${internal} on the CV`}
+          value={value}
+          maxLength={80}
+          autoFocus
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Escape") { setValue(title); setEditing(false); } }}
+        />
+        <button className="pill primary" type="submit" disabled={set.isPending}>Save</button>
+        <button className="pill" type="button" onClick={() => { setValue(title); setEditing(false); }}>Cancel</button>
+      </form>
+    );
+  }
+  return (
+    <div className="pj">
+      <button className="pj-btn" title="Rename this section on the CV" onClick={() => { setValue(title); setEditing(true); }}>
+        <Dot color={projectColor(color)} /> {title}
+      </button>
+      {internal !== title && <span className="pj-internal">{internal}</span>}
+    </div>
+  );
 }
 
 function download(name: string, text: string, type: string) {
@@ -152,6 +197,7 @@ function CVSkeleton() {
 export default function CVPage() {
   const q = useCV();
   const regen = useRegenerateCV();
+  const suggest = useSuggestSectionTitles();
   const patch = usePatchBullet();
   const { show } = useToast();
   const [hover, setHover] = useState<string | null>(null);
@@ -223,25 +269,32 @@ export default function CVPage() {
         <CVSkeleton />
       ) : (
         <>
-          <div className="row-flex in" style={{ marginBottom: 28 }}>
+          <div className="row-flex in cv-bar" style={{ marginBottom: 28 }}>
             <button className="pill primary" disabled={regen.isPending} onClick={regenerate}>{regen.isPending ? "Writing…" : "Regenerate"}</button>
             <ExportMenu cv={cv} />
+            {bullets.length > 0 && (
+              <button className="link" disabled={suggest.isPending} title="Rename sections so someone outside the company understands them" onClick={() => suggest.mutate(undefined, { onSuccess: () => show("Section titles suggested. Click one to change it."), onError: (e) => show(errorMessage(e)) })}>
+                {suggest.isPending ? "Naming sections…" : "Clearer section titles"}
+              </button>
+            )}
             {cv.generated_at && <span className="meta">Last written {relativeTime(cv.generated_at)}</span>}
           </div>
-          {bullets.length === 0 ? (
+          {bullets.length === 0 && regen.isPending ? (
+            <CVSkeleton />
+          ) : bullets.length === 0 ? (
             <EmptyState title="Nothing to write yet." action={<button className="pill primary" onClick={regenerate}>Regenerate</button>}>
               Once a few sessions are confirmed, your experience lines will be written here from real evidence.
             </EmptyState>
           ) : (
-            <div className="cv in" ref={wrapRef}>
+            <div className={`cv in ${regen.isPending ? "writing" : ""}`} ref={wrapRef} aria-busy={regen.isPending}>
               <article className="paper">
                 <div className="name">{cv.name}</div>
                 <div className="role">{cv.title}</div>
                 {cv.summary && <p className="summary">{cv.summary}</p>}
                 <div className="sec">Experience</div>
                 {cv.experience.map((e) => (
-                  <section key={e.project}>
-                    <div className="pj"><Dot color={projectColor(e.color)} /> {e.project}</div>
+                  <section key={e.key}>
+                    <SectionTitle title={e.project} internal={e.key} color={e.color} />
                     <AnimatePresence initial={false}>
                       {e.bullets.map((b) => (
                         <Bullet

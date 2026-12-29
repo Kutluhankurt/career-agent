@@ -19,7 +19,8 @@ from career.analysis.context import ContextPacket
 log = logging.getLogger(__name__)
 
 CATEGORIES = ["Development", "Testing", "Investigation", "Analysis", "Documentation", "Communication",
-              "Operations", "Design", "Learning", "Planning", "Other"]
+              "Operations", "Design", "Learning", "Planning", "Personal", "Other"]
+NOT_WORK = {"Personal"}  # tracked so the day adds up, never counted as work, skills or CV material
 
 
 class ActivityAnalysis(BaseModel):
@@ -31,6 +32,13 @@ class ActivityAnalysis(BaseModel):
     confidence: float = Field(ge=0, le=1)
     skills: list[str] = Field(default_factory=list, max_length=8)
     evidence: list[str] = Field(default_factory=list, max_length=12, description="Items copied exactly from the context")
+
+    @field_validator("skills", "evidence", mode="before")
+    @classmethod
+    def _at_most(cls, v, info):
+        # a model that lists too much loses the tail, not the whole answer
+        limit = {"skills": 8, "evidence": 12}[info.field_name]
+        return v[:limit] if isinstance(v, list) else v
 
     @field_validator("category")
     @classmethod
@@ -73,12 +81,26 @@ _DOCS_APPS = {"Word", "Excel", "PowerPoint", "Google Docs", "Google Sheets", "Li
 _TEST_FILE_RE = re.compile(r"(^test_|_test\.|\.test\.|\.spec\.|tests?/)", re.IGNORECASE)
 _NOUN = {"Development": "development", "Testing": "testing", "Investigation": "investigation", "Analysis": "analysis",
          "Documentation": "documentation", "Communication": "communication", "Operations": "operations",
-         "Design": "design", "Learning": "research", "Planning": "planning", "Other": "work"}
+         "Design": "design", "Learning": "research", "Planning": "planning", "Personal": "personal time",
+         "Other": "work"}
 
 
 def _share(ctx: ContextPacket, apps: set[str]) -> float:
     total = sum(ctx.applications.values()) or 1
     return sum(m for a, m in ctx.applications.items() if a in apps) / total
+
+
+def _content_topic(ctx: ContextPacket) -> tuple[str | None, float]:
+    """The kind of work most of the session's windows talk about and its share of the time,
+    if it is clear enough (a clear leader, at least a fifth of the session)."""
+    ranked = sorted(ctx.topics.items(), key=lambda kv: kv[1], reverse=True)
+    if not ranked:
+        return None, 0.0
+    topic, minutes = ranked[0]
+    share = minutes / max(ctx.active_minutes, 1)
+    if minutes < 2 or share < 0.2 or (len(ranked) > 1 and ranked[1][1] >= minutes):
+        return None, 0.0
+    return topic, share
 
 
 def classify_rules(ctx: ContextPacket, project: str | None = None) -> ActivityAnalysis:
@@ -88,10 +110,26 @@ def classify_rules(ctx: ContextPacket, project: str | None = None) -> ActivityAn
     comms, editors, docs = _share(ctx, _COMMS), _share(ctx, _EDITORS), _share(ctx, _DOCS_APPS)
     log_work = bool(exts & {"log", "tm"}) or any("log" in f.lower() for f in ctx.files)
 
-    if comms >= 0.6:
+    topic, topic_share = _content_topic(ctx)
+    meeting = topic == "Meeting" and topic_share >= 0.4
+    if topic == "Personal" and topic_share >= 0.5:
+        return ActivityAnalysis(activity="Personal time", project=None, category="Personal", confidence=0.8,
+                                skills=[], evidence=list(ctx.sites[:2]))
+    if meeting:
         category = "Communication"
     elif "pytest" in ctx.commands or test_files:
         category = "Testing"
+    elif topic_share >= 0.4 and topic in CATEGORIES:
+        # what the windows were about decides, whichever app showed them: a test
+        # report read in a mail client is testing work, not communication
+        category = topic
+    elif (editors >= 0.35 or commits) and not (log_work and editors < 0.6):
+        # a side topic (a mail read between edits) doesn't outweigh the editor work
+        category = "Development"
+    elif topic in CATEGORIES:
+        category = topic
+    elif comms >= 0.6:
+        category = "Communication"
     elif log_work and editors < 0.6:
         category = "Analysis"
     elif editors >= 0.35 or commits:
@@ -127,16 +165,24 @@ def classify_rules(ctx: ContextPacket, project: str | None = None) -> ActivityAn
         skills.append("Excel")
 
     subject = project or (ctx.workspaces[0] if ctx.workspaces else None) or (ctx.tickets[0] if ctx.tickets else None)
-    if category == "Communication":
-        activity = "Team communication"
+    if meeting:
+        # a call is named by its own title ("Duplicate Page Fixer"), else by its project
+        about = (ctx.subjects[0] if ctx.subjects else None) or subject
+        activity = f"Meeting: {about}" if about else "Meeting"
     elif subject:
         activity = f"{subject} {_NOUN[category]}"
+    elif ctx.subjects:
+        # no project name: the window's own words ("AI-Supervisor Results") say more than its app
+        activity = f"{_NOUN[category].capitalize()}: {ctx.subjects[0]}" if category != "Other" else ctx.subjects[0]
+    elif category == "Communication":
+        activity = "Team communication"
     else:
         top_app = next(iter(ctx.applications), "Computer")
         activity = f"{_NOUN[category].capitalize()} in {top_app}"
 
-    evidence = [*ctx.tickets, *ctx.files[:6], *ctx.commands, *[c.hash for c in commits[:3]], *ctx.sites[:2]]
-    kinds = sum(bool(x) for x in (ctx.tickets, ctx.files, ctx.commands, commits, ctx.sites, ctx.workspaces))
+    evidence = [*ctx.tickets, *ctx.files[:6], *ctx.commands, *[c.hash for c in commits[:3]], *ctx.sites[:2],
+                *ctx.subjects[:3]]
+    kinds = sum(bool(x) for x in (ctx.tickets, ctx.files, ctx.commands, commits, ctx.sites, ctx.workspaces, topic))
     confidence = min(0.9, 0.45 + 0.07 * kinds + (0.1 if project else 0) + (0.05 if ctx.active_minutes >= 20 else 0))
     if category == "Other":
         confidence = min(confidence, 0.5)

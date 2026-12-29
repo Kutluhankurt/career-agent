@@ -123,6 +123,8 @@ function ProjectsTab() {
   const [openId, setOpenId] = useState<string | null>(null);
   const close = useCallback(() => setOpenId(null), []);
   const list = useMemo(() => (q.data?.projects ?? []).filter((p) => p.state !== "rejected").sort((a, b) => b.active_seconds - a.active_seconds), [q.data]);
+  const active = list.filter((p) => p.session_count > 0);
+  const unseen = list.filter((p) => p.session_count === 0);
   const selected = list.find((p) => p.id === openId) ?? null;
   const shown = useLast(selected);
   if (q.isError) return <ErrorNote error={q.error} onRetry={() => void q.refetch()} />;
@@ -131,18 +133,41 @@ function ProjectsTab() {
   return (
     <>
       <div className="pgrid in">
-        {list.map((p) => (
-          <button key={p.id} className="card pcard" onClick={() => setOpenId(p.id)}>
-            <span className="row-flex" style={{ justifyContent: "space-between" }}>
-              <b className="ptitle"><Dot color={projectColor(p.color)} /> {p.name}</b>
-              {p.state === "inferred" && <TruthBadge state="inferred" />}
-            </span>
-            <span className="meta num">{formatHours(p.active_seconds)} · {plural(p.session_count, "session")}</span>
-            <Sparkline values={p.sparkline} color={projectColor(p.color)} height={34} />
-            <span className="tags">{p.skills.slice(0, 3).map((s) => <span key={s} className="tagc">{s}</span>)}</span>
-          </button>
-        ))}
+        {active.map((p) => {
+          const recent = p.sparkline.some((v) => v > 0);
+          return (
+            <button key={p.id} className="card pcard" onClick={() => setOpenId(p.id)}>
+              <span className="row-flex" style={{ justifyContent: "space-between" }}>
+                <b className="ptitle"><Dot color={projectColor(p.color)} /> {p.name}</b>
+                {p.state === "inferred" && <TruthBadge state="inferred" />}
+              </span>
+              <span className="meta num">{formatHours(p.active_seconds)} in total · {plural(p.session_count, "session")}</span>
+              {recent ? (
+                <span className="spark-wrap">
+                  <Sparkline values={p.sparkline} color={projectColor(p.color)} height={34} />
+                  <span className="spark-cap">Last 30 days</span>
+                </span>
+              ) : (
+                <span className="meta spark-quiet">Quiet for the last 30 days</span>
+              )}
+              <span className="tags">{p.skills.slice(0, 3).map((s) => <span key={s} className="tagc">{s}</span>)}</span>
+            </button>
+          );
+        })}
       </div>
+      {unseen.length > 0 && (
+        <section className="unseen in" aria-label="Projects not seen yet">
+          <h2 style={{ marginBottom: 6 }}>Not seen yet</h2>
+          <p className="meta" style={{ marginBottom: 16 }}>From your profile. They fill in once I see you work on them.</p>
+          <div className="chips">
+            {unseen.map((p) => (
+              <button key={p.id} className="chip" onClick={() => setOpenId(p.id)}>
+                <Dot color={projectColor(p.color)} /> {p.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <Sheet open={!!selected} onClose={close} label="Project detail">
         {shown && <ProjectSheet key={shown.id} project={shown} projects={list} onClose={close} />}
       </Sheet>

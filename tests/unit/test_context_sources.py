@@ -21,6 +21,8 @@ from career.events.processor import EventProcessor, redact
         ("Chrome", "python - How to mock time? - Stack Overflow - Google Chrome", "Stack Overflow"),
         ("Chrome", "Grafana dashboards at grafana.example.com - Google Chrome", "grafana.example.com"),
         ("Chrome", "Homepage - Google Chrome", None),
+        ("Chrome", "Inbox (92) - me@acme.com - Acme Mail - Google Chrome", "Gmail"),
+        ("Chrome", "Acme Mail - Weekly results - Google Chrome", None),
         ("VS Code", "Jira notes", None),
     ],
 )
@@ -35,7 +37,7 @@ def test_site(app, title, site):
         ("alex@desk: ~/VersionUpdater_v2.3", set()),
         ("python3 main.py | tee -a update_logs.txt", {"python", "tail"} - {"tail"}),
         ("ssh root@10.0.0.4", {"ssh"}),
-        ("sudo systemctl restart trueai", {"systemctl"}),
+        ("sudo systemctl restart visionai", {"systemctl"}),
         ("~/work/supervisor — git status — zsh", {"git"}),
     ],
 )
@@ -90,6 +92,15 @@ def test_file_events_debounced_metadata_only(tmp_path):
     assert events[0].type == EventType.FILE_CHANGED
     assert meta == {"action": "modified", "name": "temperature_test.py", "extension": "py",
                     "folder": str(repo / "src"), "repository": "supervisor"}
+
+
+def test_file_activity_follows_new_folders(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(), new.mkdir()
+    fa = FileActivity([old], debounce=0)
+    fa.watch([new], drop=[old])
+    assert fa.roots == [new]
+    assert fa.record(new / "a.py", "modified") and fa.drain()[0].metadata["repository"] == "new"
 
 
 def test_watchdog_sees_real_writes(tmp_path):
@@ -163,3 +174,20 @@ def test_parse_log_handles_binary_numstat():
     out = "\x1eabc123\x1fT\x1f2026-10-16T09:00:00+03:00\x1fAdd image\n-\t-\tlogo.png\n2\t0\tREADME.md\n"
     [c] = parse_log(out)
     assert (c.files, c.added, c.removed) == (["logo.png", "README.md"], 2, 0)
+
+
+def test_git_watcher_adds_repos_and_reports_commits_since_start_on_first_look(tmp_path, repo):
+    watcher = GitWatcher([])
+    assert watcher.add([repo]) == [repo] and watcher.add([repo]) == []
+    copy = repo.parent / "copy" / repo.name  # same name, another folder: known after one add
+    copies = GitWatcher([repo])
+    assert copies.add([copy]) == [copy] and copies.add([repo, copy]) == []
+    assert GitWatcher([repo, copy]).add([repo, copy]) == []
+    assert watcher.repo_for("supervisor") == repo
+    import time
+
+    time.sleep(1.1)  # git times have 1 s resolution
+    git(repo, "commit", "-q", "--allow-empty", "-m", "Made before the repo was active")
+    [event] = watcher.check(repo)
+    assert event.metadata["message"] == "Made before the repo was active"
+    assert watcher.check(repo) == []

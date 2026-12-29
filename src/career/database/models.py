@@ -153,6 +153,50 @@ class CVBulletRow(Base):
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+# --- Work log (migration v5) -----------------------------------------------------
+# The daily reports the user writes for their manager, in their own words.
+
+
+class WorklogEntryRow(Base):
+    """One day's report as the user pasted it. One entry per day; pasting again replaces it."""
+
+    __tablename__ = "worklog_entries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), unique=True)
+    raw_text: Mapped[str] = mapped_column(Text)
+    analyzed_by: Mapped[str] = mapped_column(String(32), default="rules")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WorklogItemRow(Base):
+    """One line of a report, understood: what it means for a career, and whether it belongs on the CV."""
+
+    __tablename__ = "worklog_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    entry_id: Mapped[str] = mapped_column(String(36), index=True)
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(Text)                      # the line exactly as written
+    title: Mapped[str] = mapped_column(String(300))                # CV-ready, in English
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)   # why it mattered, for an outsider
+    outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
+    project: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    customer: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    category: Mapped[str] = mapped_column(String(32), default="Other")
+    skills: Mapped[list[str]] = mapped_column(JSON, default=list)
+    minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    value: Mapped[str] = mapped_column(String(8), default="medium")    # high | medium | low career value
+    state: Mapped[str] = mapped_column(String(16), default="inferred")
+    on_cv: Mapped[bool] = mapped_column(Boolean, default=False)
+    edited: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class StateRow(Base):
     """Small key/value store for engine state (co-occurrence counts, last runs...)."""
 

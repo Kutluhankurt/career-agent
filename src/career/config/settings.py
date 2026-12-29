@@ -21,12 +21,16 @@ class CollectorSettings(BaseModel):
     repo_roots: list[str] = Field(default_factory=lambda: ["~"], description="Folders searched for Git repositories")
     repo_scan_depth: int = Field(default=4, ge=1, le=8)
     git_interval: float = Field(default=60.0, gt=0, description="Seconds between Git checks of active repos")
+    repo_rescan_interval: float = Field(default=300.0, gt=0, description="Seconds between searches for new Git repos")
     excluded_apps: list[str] = Field(default_factory=list, description="Apps never recorded (title and name hidden)")
 
 
 class SessionSettings(BaseModel):
     split_gap: float = Field(default=600.0, gt=0, description="A pause at least this long (s) starts a new session")
     switch_min: float = Field(default=300.0, gt=0, description="A different project must last this long (s) to split")
+    apart_min: float = Field(default=600.0, gt=0,
+                             description="A call or personal time must last this long (s) to be a session of its own; "
+                                         "other work this long after it ends it")
     min_session: float = Field(default=180.0, ge=0, description="Shorter sessions (s) are merged into a neighbour")
     max_span: float = Field(default=7200.0, gt=0, description="Upper bound (s) for one uninterrupted window focus")
     rebuild_interval: float = Field(default=120.0, gt=0, description="How often (s) the agent refreshes today's sessions")
@@ -39,7 +43,7 @@ class PrivacySettings(BaseModel):
 
 
 class AISettings(BaseModel):
-    provider: str = Field(default="none", description="claude | gemini | openai | local | none (rules only)")
+    provider: str = Field(default="none", description="claude-code | codex | local (AI on this computer) | claude | openai | gemini (API key) | none (rules only)")
     model: str = Field(default="", description="Empty = the provider's default model")
     analysis_interval: int = Field(default=30, ge=1, description="Minutes between automatic analyses")
     local_url: str = "http://127.0.0.1:11434"

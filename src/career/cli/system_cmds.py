@@ -6,8 +6,10 @@ from pathlib import Path
 import click
 import typer
 
-from career.ai import PROVIDERS, get_provider
-from career.ai.keys import delete_key, has_key, set_key
+from career.agent import read_agent_info
+from career.ai import API_PROVIDERS
+from career.ai.keys import delete_key, has_key
+from career.cli.ai_choice import check_ai, choose_ai
 from career.cli.output import console, tilde
 from career.config import get_paths, load_settings, save_settings
 from career.database.database import Database
@@ -34,7 +36,7 @@ def config_show() -> None:
         for k, v in values.items():
             console.print(f"  {k} = {v!r}")
     provider = settings.ai.provider
-    if provider in ("claude", "openai", "gemini"):
+    if provider in API_PROVIDERS:
         console.print(f"\nAPI key for {provider}: {'configured' if has_key(provider) else '[yellow]missing[/]'} (OS keychain)")
 
 
@@ -65,40 +67,14 @@ def config_set(key: str, value: str) -> None:
 def config_ai() -> None:
     paths = get_paths()
     settings = load_settings(paths.config)
-    console.print("Select AI provider:")
-    for i, p in enumerate(PROVIDERS, 1):
-        note = {"none": "built-in rules, fully offline", "local": "Ollama on this computer"}.get(p, "")
-        console.print(f"  {i}. {p}" + (f" [dim]({note})[/]" if note else ""))
-    choice = typer.prompt("Number", type=click.IntRange(1, len(PROVIDERS)),
-                          default=PROVIDERS.index(settings.ai.provider) + 1 if settings.ai.provider in PROVIDERS else 5)
-    provider = PROVIDERS[choice - 1]
-    settings.ai.provider = provider
-    if provider in ("claude", "openai", "gemini"):
-        if has_key(provider) and not typer.confirm("A key is already configured. Replace it?", default=False):
-            pass
-        else:
-            key = typer.prompt(f"{provider} API key", hide_input=True, default="", show_default=False)
-            if key:
-                try:
-                    set_key(provider, key)
-                    console.print("[green]Saved to the OS keychain.[/]")
-                except Exception as exc:  # noqa: BLE001
-                    console.print(f"[red]Couldn't use the keychain: {exc}[/]\nSet the environment variable instead "
-                                  f"({'ANTHROPIC_API_KEY' if provider == 'claude' else provider.upper() + '_API_KEY'}).")
-    model = typer.prompt("Model (empty = provider default)", default=settings.ai.model or "", show_default=False)
-    settings.ai.model = model.strip()
+    provider, model = choose_ai(settings.ai.provider, settings.ai.model)
+    if provider in API_PROVIDERS:
+        model = typer.prompt("Model (empty = provider default)", default=model, show_default=False).strip()
+    settings.ai.provider, settings.ai.model = provider, model
     save_settings(settings, paths.config)
-    p = get_provider(settings.ai)
-    if p is None:
-        console.print("Using built-in rules. No data leaves this computer.")
-    else:
-        extra = {"claude": "claude", "openai": "openai", "gemini": "gemini"}.get(provider)
-        ok = p.available()
-        console.print(f"{provider} ({p.model}): " + ("[green]ready[/]" if ok else "[yellow]not available[/]"))
-        if not ok and extra:
-            console.print(f"[dim]Make sure the SDK is installed: uv pip install 'career-agent[{extra}]'[/]")
-        if not ok and provider == "local":
-            console.print(f"[dim]Start Ollama and pull the model: ollama pull {p.model}[/]")
+    check_ai(provider, model)
+    if read_agent_info(paths):
+        console.print("[dim]Restart the agent to use it: career stop && career start[/]")
 
 
 def config_forget_key(provider: str) -> None:
@@ -126,6 +102,17 @@ def import_(file: Path) -> None:
     counts = data.import_json(Database(get_paths().ensure().database), file)
     total = sum(counts.values())
     console.print(f"Imported {total:,} new records" + (": " + ", ".join(f"{k} {v}" for k, v in counts.items() if v) if total else "."))
+
+
+def import_tracefolio(folder: Path, replace: bool) -> None:
+    from career.career import jobrecord
+    from career.career.store import MemoryStore
+
+    try:
+        counts = jobrecord.import_tracefolio(MemoryStore(Database(get_paths().ensure().database)), folder, replace)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print("Imported " + ", ".join(f"{v} {k}" for k, v in counts.items()) + ".")
 
 
 def backup(output: Path | None) -> None:

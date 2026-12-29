@@ -17,7 +17,7 @@ from career.events.models import Event, EventType
 
 log = logging.getLogger(__name__)
 
-_SESSION_DATA_FIELDS = {"applications", "workspaces", "tickets", "files", "titles", "event_ids"}
+_SESSION_DATA_FIELDS = {"applications", "workspaces", "tickets", "files", "titles", "topics", "subjects", "event_ids"}
 
 
 def _as_utc(value: datetime) -> datetime:

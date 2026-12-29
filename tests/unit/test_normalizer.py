@@ -9,6 +9,7 @@ from career.events.normalizer import normalize_application
         ("Code.exe", "VS Code"),        # Windows
         ("code", "VS Code"),            # Linux WM_CLASS instance
         ("Code", "VS Code"),            # Linux WM_CLASS class / macOS
+        ("code_code", "VS Code"),       # Linux snap
         ("Visual Studio Code", "VS Code"),
         ("chrome.exe", "Chrome"),
         ("Google-chrome", "Chrome"),

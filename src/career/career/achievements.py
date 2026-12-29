@@ -97,7 +97,7 @@ def _title(steps: dict[str, list], topic: str, project: str) -> str:
 
 def detect_achievements(store: MemoryStore, sessions: dict[str, WorkSession], today: date) -> list[AchievementRow]:
     since = (today - timedelta(days=60)).isoformat()
-    analyses = [a for a in store.analyses(since_day=since) if a.state != TruthState.REJECTED]
+    analyses = [a for a in store.analyses(since_day=since) if a.state != TruthState.REJECTED and a.category != "Personal"]
     projects = {p.id: p for p in store.all(ProjectRow)}
     groups: dict[str, list[AnalysisRow]] = defaultdict(list)
     for a in analyses:

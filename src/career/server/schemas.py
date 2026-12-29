@@ -22,6 +22,11 @@ class ReviewBody(BaseModel):
     answer: str | None = None
 
 
+class ReviewAllBody(BaseModel):
+    action: Literal["confirm", "reject"]
+    ids: list[str] = Field(min_length=1)
+
+
 class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     state: Literal["observed", "inferred", "confirmed", "rejected"] | None = None
@@ -46,5 +51,31 @@ class BulletPatch(BaseModel):
     text: str = Field(min_length=3, max_length=400)
 
 
+class SectionTitleBody(BaseModel):
+    project: str = Field(min_length=1, max_length=255)   # the section's internal name ("key")
+    title: str = Field(max_length=80)                    # empty: show the internal name again
+
+
 class AnalyzeBody(BaseModel):
     date: str | None = None
+
+
+class JobLinkBody(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
+class WorklogBody(BaseModel):
+    text: str = Field(min_length=3, max_length=20_000)
+    date: str | None = None
+
+
+class WorklogItemPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    context: str | None = Field(default=None, max_length=1000)
+    outcome: str | None = Field(default=None, max_length=600)
+    project: str | None = Field(default=None, max_length=120)
+    customer: str | None = Field(default=None, max_length=120)
+    skills: list[str] | None = None
+    value: Literal["high", "medium", "low"] | None = None
+    on_cv: bool | None = None
+    state: Literal["observed", "inferred", "confirmed", "rejected"] | None = None

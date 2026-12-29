@@ -34,6 +34,12 @@ def similar(a: str, b: str) -> bool:
     return SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
+def alias_key(alias: str) -> str:
+    """'workspace:Config Switcher Fix' and 'workspace:configswitcherfix' are the same folder."""
+    kind, _, value = alias.partition(":")
+    return f"{kind}:{norm(value)}"
+
+
 def pretty(workspace: str) -> str:
     """'version_updater_v2.3' → 'Version Updater v2.3', 'supervisor' → 'Supervisor', 'logParser_v2' → 'Log Parser v2'."""
     words = re.sub(r"([a-z])([A-Z])", r"\1 \2", workspace).replace("_", " ").replace("-", " ").split()
@@ -59,7 +65,9 @@ class ProjectEngine:
 
     # lookups ------------------------------------------------------------------
     def by_alias(self, alias: str) -> ProjectRow | None:
-        return next((p for p in self.projects if alias in (p.aliases or []) and p.state != TruthState.REJECTED), None)
+        key = alias_key(alias)
+        return next((p for p in self.projects if key in {alias_key(a) for a in p.aliases or []}
+                     and p.state != TruthState.REJECTED), None)
 
     def by_id(self, project_id: str | None) -> ProjectRow | None:
         return next((p for p in self.projects if p.id == project_id), None)
@@ -117,7 +125,7 @@ class ProjectEngine:
         key = workspace.lower()
         if len(self._ws_sessions.get(key, [])) < 2 and self._ws_seen.get(key, 0) < 1200:
             return None
-        rejected = next((p for p in self.projects if f"workspace:{key}" in (p.aliases or [])), None)
+        rejected = next((p for p in self.projects if alias_key(f"workspace:{key}") in {alias_key(a) for a in p.aliases or []}), None)
         if rejected is not None:
             return None  # the user said no to this one
         project = self._create(pretty(workspace), TruthState.INFERRED, [f"workspace:{key}"])
@@ -152,7 +160,7 @@ class ProjectEngine:
         return row
 
     def _add_alias(self, project: ProjectRow, alias: str) -> None:
-        if alias not in (project.aliases or []):
+        if alias_key(alias) not in {alias_key(a) for a in project.aliases or []}:
             project.aliases = [*(project.aliases or []), alias]
             self.store.save(project)
 
@@ -199,6 +207,6 @@ def merge_projects(store: MemoryStore, source_id: str, target_id: str) -> Projec
 def project_seconds(store: MemoryStore) -> dict[str, float]:
     totals: dict[str, float] = defaultdict(float)
     for a in store.analyses():
-        if a.project_id and a.state != TruthState.REJECTED:
+        if a.project_id and a.state != TruthState.REJECTED and a.category != "Personal":
             totals[a.project_id] += a.active_seconds
     return totals

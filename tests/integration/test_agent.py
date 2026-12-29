@@ -79,3 +79,21 @@ def test_pause_stops_collection_and_resume_continues(home):
     assert EventType.WINDOW_FOCUS not in types
     resume(home)
     assert read_pause(home) is None
+
+
+def test_agent_adopts_repos_created_while_running(home, tmp_path):
+    import subprocess
+
+    settings = quiet_settings()
+    settings.collector.repo_roots = [str(tmp_path / "work")]
+    agent = Agent(home, settings, collector=MockCollector([Sample("code", "a.py")]), db=Database(home.database))
+    agent._start_context_sources()
+    assert agent.git.repos == {}
+    repo = tmp_path / "work" / "config-switcher"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    agent._rescan_repos()
+    agent._adopt_repos()
+    assert agent.git.repo_for("config-switcher") == repo
+    assert repo in agent._active_repos
+    assert agent.files.roots == [repo]
