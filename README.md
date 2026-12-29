@@ -13,7 +13,7 @@
 ![Local-first](https://img.shields.io/badge/data-stays%20on%20your%20machine-2ea44f)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-ff69b4)](#-help-build-it)
 
-<img src="docs/images/today.png" alt="Today view: meaningful work, live session, skills and what needs review" width="820">
+<img src="docs/images/today.gif" alt="A tour: today, timeline, calendar, CV and job suggestions" width="820">
 
 </div>
 
@@ -86,20 +86,15 @@ Local SQLite, no account, no cloud. Export, back up or delete everything with on
 </tr>
 </table>
 
-## A CV for one job posting
+### 🎯 A CV for one job posting
 
-<img src="docs/images/jobs.png" alt="Job suggestions with work mode, job type, level, pay and matching skills" width="820">
+<div align="center">
+<img src="docs/images/job-cv.gif" alt="Picking a posting, answering what is missing and getting the CV" width="820">
+</div>
 
-1. **Pick a posting.** Choose a suggestion, paste a link or the text, or press the **Prepare CV** bookmark on a posting
-   you have open. The bookmark is how LinkedIn and Indeed postings work.
-2. **See how you fit.** What the posting asks for, what your record already shows and what is missing.
-3. **Answer a few short questions.** Only about what this posting needs. Answers are kept for the next one, and you can skip them.
-4. **Save the CV as PDF.** At most two pages, with the work that matters for this job first. You upload it yourself:
-   Career Agent never applies for you.
-
-No API key, account or AI is needed: the matching runs in your browser.
-
-<img src="docs/images/job-intro.png" alt="Before the questions: the posting, what you have and what is missing" width="820">
+Pick a suggestion, paste a link, or press the **Prepare CV** bookmark on a posting you have open (LinkedIn and Indeed too).
+Career Agent shows what you have and what is missing, asks only for what that posting needs, then gives you a CV of at most
+two pages to save as PDF. It never applies for you, and it needs no API key, account or AI.
 
 <details>
 <summary><b>Where the suggestions come from, and the bookmark</b></summary>
@@ -118,37 +113,39 @@ No API key, account or AI is needed: the matching runs in your browser.
 
 <table>
 <tr>
-<td><img src="docs/images/timeline.png" alt="Timeline with session detail and raw observations"></td>
-<td><img src="docs/images/cv.png" alt="CV with evidence connectors"></td>
+<td><img src="docs/images/timeline.gif" alt="Timeline with session detail and raw observations"></td>
+<td><img src="docs/images/cv.gif" alt="CV with evidence connectors"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Timeline</b>: every session, and exactly what it was based on</sub></td>
 <td align="center"><sub><b>CV</b>: point at a line to see what proves it</sub></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/calendar.png" alt="Calendar of active days"></td>
-</tr>
-<tr>
-<td colspan="2" align="center"><sub><b>Calendar</b>: when you worked in the last six months, and on what</sub></td>
-</tr>
-<tr>
-<td><img src="docs/images/review.png" alt="Review card"></td>
-<td><img src="docs/images/memory-dark.png" alt="Career Memory in dark mode"></td>
+<td><img src="docs/images/review.gif" alt="Review card"></td>
+<td><img src="docs/images/memory.gif" alt="Career Memory in dark mode"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Review</b>: confirm, edit or reject in seconds</sub></td>
 <td align="center"><sub><b>Career Memory</b>: projects, skills, achievements (dark mode)</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/report.gif" alt="A pasted daily report becoming CV material"></td>
+<td><img src="docs/images/calendar.gif" alt="Calendar of active days and the projects of a day"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Report</b>: paste your daily report, choose what goes on the CV</sub></td>
+<td align="center"><sub><b>Calendar</b>: when you worked in the last six months, and on what</sub></td>
 </tr>
 </table>
 
 <details>
 <summary><b>More: Insights and phone layout</b></summary>
 <br>
-<img src="docs/images/insights.png" alt="Weekly insights" width="620">
-<img src="docs/images/phone.png" alt="Phone layout" width="240">
+<img src="docs/images/insights.gif" alt="Weekly insights" width="620">
+<img src="docs/images/phone.gif" alt="Phone layout" width="240">
 </details>
 
-<sub>Screenshots use the bundled demo data (`scripts/seed_demo.py`) and made-up job postings.</sub>
+<sub>Recordings use made-up people, projects and job postings.</sub>
 
 ## Quick start
 
