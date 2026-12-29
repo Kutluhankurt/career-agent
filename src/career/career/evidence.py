@@ -25,12 +25,14 @@ class EvidenceType(StrEnum):
     TICKET = "ticket"
     COMMAND = "command"
     USER_CONFIRMATION = "user_confirmation"
+    REPORT = "report"   # a line of the user's own daily report
 
 
 LABELS = {
     EvidenceType.APPLICATION: "App", EvidenceType.WINDOW: "Window", EvidenceType.FILE: "File",
     EvidenceType.GIT: "Commit", EvidenceType.BROWSER: "Site", EvidenceType.TICKET: "Ticket",
     EvidenceType.COMMAND: "Command", EvidenceType.USER_CONFIRMATION: "You confirmed",
+    EvidenceType.REPORT: "Daily report",
 }
 
 

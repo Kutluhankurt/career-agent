@@ -1,18 +1,18 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { errorMessage } from "../api/client";
-import { useProfile, useSaveProfile } from "../api/hooks";
-import type { Profile } from "../api/types";
+import { useAssistants, useProfile, useSaveProfile } from "../api/hooks";
+import type { AIProvider, Profile } from "../api/types";
 import { useCopy } from "../lib/hooks";
 
 const TOOLS = ["VS Code", "Git", "Python", "Jira", "Terminal", "Excel", "Slack", "Docker", "Confluence", "Figma", "PyCharm", "Chrome"];
-const PROVIDERS: { value: Profile["ai_provider"]; label: string; hint: string }[] = [
-  { value: "claude", label: "Claude", hint: "Anthropic" },
-  { value: "gemini", label: "Gemini", hint: "Google" },
-  { value: "openai", label: "OpenAI", hint: "GPT" },
-  { value: "local", label: "Local", hint: "On this computer" },
-  { value: "none", label: "Skip for now", hint: "Collect offline" },
+// An API key means a paid account: offered only after the AI already on this computer
+const API_PROVIDERS: { value: AIProvider; label: string; hint: string }[] = [
+  { value: "claude", label: "Claude API", hint: "Needs an API key" },
+  { value: "openai", label: "OpenAI API", hint: "Needs an API key" },
+  { value: "gemini", label: "Gemini API", hint: "Needs an API key" },
 ];
+const NONE = { value: "none" as AIProvider, label: "Skip for now", hint: "Built-in rules, offline" };
 const EMPTY: Profile = { name: "", job_title: "", focus: "", projects: [], tools: [], screen_understanding: false, autostart: true, ai_provider: "none", language: "en", setup_at: null };
 const EASE = [0.25, 1, 0.5, 1] as const;
 const STEPS = ["welcome", "privacy", "role", "focus", "projects", "tools", "ai", "start"] as const;
@@ -57,6 +57,7 @@ function Chips({ values, onChange, placeholder }: { values: string[]; onChange: 
 
 export default function Onboarding() {
   const existing = useProfile().data;
+  const assistants = useAssistants().data;
   const save = useSaveProfile();
   const [copied, copy] = useCopy();
   const [p, setP] = useState<Profile>(EMPTY);
@@ -69,6 +70,10 @@ export default function Onboarding() {
   useEffect(() => {
     if (existing) setP((cur) => (cur === EMPTY ? { ...existing } : cur));
   }, [existing]);
+  // nothing chosen yet and an assistant is installed: that's the one to suggest
+  useEffect(() => {
+    if (step === "ai" && p.ai_provider === "none" && !existing?.setup_at && assistants?.length) set("ai_provider", assistants[0].provider);
+  }, [step, assistants]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setP((cur) => ({ ...cur, [k]: v }));
   const valid = step === "role" ? p.name.trim().length > 0 : true;
@@ -167,15 +172,22 @@ export default function Onboarding() {
     ai: (
       <>
         <h1>Who should help understand your work?</h1>
+        {assistants && assistants.length > 0 && (
+          <p className="lede">Found on this computer. It uses your existing subscription: no API key, no extra cost.</p>
+        )}
         <div className="choices" role="radiogroup" aria-label="AI provider">
-          {PROVIDERS.map((o) => (
+          {[
+            ...(assistants ?? []).map((a) => ({ value: a.provider, label: a.label, hint: "On this computer · No key needed" })),
+            ...API_PROVIDERS,
+            NONE,
+          ].map((o) => (
             <button key={o.value} role="radio" aria-checked={p.ai_provider === o.value} className={`choice ${p.ai_provider === o.value ? "on" : ""}`} onClick={() => set("ai_provider", o.value)}>
               <b>{o.label}</b>
               <span className="meta">{o.hint}</span>
             </button>
           ))}
         </div>
-        {p.ai_provider !== "none" && p.ai_provider !== "local" && (
+        {API_PROVIDERS.some((o) => o.value === p.ai_provider) && (
           <p className="meta" style={{ marginTop: 20 }}>
             Keys never go through this page. Add yours from a terminal; it goes to your system keychain.{" "}
             <span className="cmd inline"><code>career config ai</code><button className="link" onClick={() => copy("career config ai")}>{copied ? "Copied" : "Copy"}</button></span>

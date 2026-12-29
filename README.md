@@ -56,6 +56,8 @@ screenshots, passwords, microphone or camera.
 
 **🧩 Understands sessions**
 500 raw events become ~12 meaningful work sessions, with deterministic rules first and AI only where the rules are unsure.
+It reads what a window is *about*, not which app shows it: a test report in your mail, a field-test Slack channel
+or a project folder all count as that work.
 
 **🧠 Remembers your career**
 Projects, skills and achievements grow into a **Career Memory** with a truth state on every
@@ -77,6 +79,12 @@ Local SQLite, no account, no cloud. Export, back up or delete everything with on
 </td>
 </tr>
 </table>
+
+### A CV for one job posting
+
+Paste a posting's link, pick one from open job boards, or press the "Prepare CV" bookmark on a posting you have open
+(LinkedIn and Indeed too). Career Agent asks only for what that posting needs and your record lacks, then gives you a CV of
+at most two pages to save as PDF. It never applies for you, and your CV never leaves your computer.
 
 ## A look inside
 
@@ -114,9 +122,26 @@ Local SQLite, no account, no cloud. Export, back up or delete everything with on
 git clone https://github.com/Kutluhankurt/career-agent.git
 cd career-agent
 ./scripts/install.sh            # macOS / Linux, installs the `career` command (no root)
-career setup                    # role, projects, tools, AI provider: 1 minute
+career setup                    # role, projects, tools, which AI helps: 1 minute
 career start                    # starts observing in the background
 ```
+
+### AI without an API key
+
+If you already use **Claude Code** or **Codex**, Career Agent uses them: same sign-in, same subscription,
+no API key and no extra cost. `career setup` (and the dashboard's first run) lists what it finds on your
+computer first, then **Ollama** if you have a model pulled; an API key is only the last option, and
+"rules only" works fully offline.
+
+| Choice | What it needs |
+|---|---|
+| Claude Code | `claude` installed and signed in (Sonnet by default, a few calls a day) |
+| Codex | `codex` installed and signed in (`codex login`) |
+| Ollama | Ollama running with a model pulled, e.g. `ollama pull qwen2.5:7b`. Nothing leaves the computer |
+| Claude / OpenAI / Gemini API | an API key with credit, stored in your OS keychain |
+| Rules only | nothing |
+
+Change it any time with `career config ai`; it sends one test request so a missing sign-in shows up right away.
 
 <details>
 <summary>Windows, AI extras and development installs</summary>
@@ -126,7 +151,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
 ```bash
-CAREER_AGENT_EXTRAS=claude ./scripts/install.sh   # or openai, gemini, all-ai
+CAREER_AGENT_EXTRAS=claude ./scripts/install.sh   # API SDKs only: openai, gemini, all-ai (Claude Code / Codex need none)
 uv sync --extra claude && uv run career --help    # run from the checkout without installing
 ```
 
@@ -165,7 +190,7 @@ CAREER_AGENT_HOME=/tmp/demo uv run career dashboard
 | `career skills` · `projects` · `achievements` · `memory` | Career Memory |
 | `career cv [--format md\|pdf\|docx\|json] [--regenerate]` | your evidence-backed CV |
 | `career dashboard` | local web UI |
-| `career config` · `config ai` · `config set section.key value` | settings, AI provider, keychain key |
+| `career config` · `config ai` · `config set section.key value` | settings; which AI helps (assistants on this computer first, API key last) |
 | `career export --format json\|csv\|md` · `import` · `backup` · `restore` | your data, portable |
 | `career autostart on\|off` | start at login |
 </details>
@@ -187,9 +212,12 @@ CAREER_AGENT_HOME=/tmp/demo uv run career dashboard
 ```
 
 - **Rules before AI.** Sessions, projects and a first classification are deterministic, so it works fully offline and costs nothing.
+- **Content over apps.** Your repositories, project folders and the product names from your setup answers are recognised in
+  any window title; work words in Turkish or English ("test results", "hata", "rapor") hint at the kind of work.
+  Repositories you create or clone during the day are picked up within 5 minutes.
 - **AI is a guest, not the source of truth.** It receives one structured context packet per session, must answer in a strict schema, and anything it cites that isn't in the context is thrown away.
 - **Evidence or it didn't happen.** Achievements need a real story (problem → investigation → implementation → testing → verification), and impact numbers come only from you.
-- **Pluggable providers.** Claude, OpenAI, Gemini, local models through Ollama, or none at all.
+- **Pluggable providers.** Claude Code, Codex and Ollama on your computer first; Claude, OpenAI or Gemini APIs; or none at all.
 
 More detail: [ROADMAP.md](ROADMAP.md) (status) · [docs/DASHBOARD_UX.md](docs/DASHBOARD_UX.md) (UI/UX) · [docs/API.md](docs/API.md) (local API) · [docs/ROADMAP.txt](docs/ROADMAP.txt) (master plan)
 
@@ -205,6 +233,10 @@ More detail: [ROADMAP.md](ROADMAP.md) (status) · [docs/DASHBOARD_UX.md](docs/DA
 Titles that look like secrets (`sk-…`, `ghp_…`, `password=…`) are redacted before storage.
 Incognito windows, password managers and apps you exclude are stored only as "Private".
 `career pause` stops everything. API keys live in your OS keychain, never in files or logs.
+
+When an AI helps, it receives only one session's context packet: titles, file names, commits, counts. Claude Code
+and Codex run headless in an empty temporary folder with no tools, so they can't read or change anything on disk.
+Pick Ollama or "rules only" to keep everything on the machine.
 
 ## 🤝 Help build it
 
@@ -235,7 +267,7 @@ If Career Agent sounds useful to you, a ⭐ helps others find it.
 
 ## Project status
 
-The full plan (Sprints 1–11) is implemented. Linux is tested end-to-end (150 Python + 26 UI tests,
+The full plan (Sprints 1–11) is implemented. Linux is tested end-to-end (289 Python + 59 UI tests,
 platform smoke tests, standalone binary). Windows and macOS collectors are written and covered by CI unit
 tests, but haven't had real-world use yet. See [ROADMAP.md](ROADMAP.md) for the honest checklist.
 

@@ -16,7 +16,8 @@ from career.database.models import AnalysisRow, SkillRow, SkillScoreRow
 
 WEIGHTS = {"frequency": 0.20, "duration": 0.15, "complexity": 0.15, "diversity": 0.15, "evidence": 0.20, "confirmation": 0.15}
 COMPLEXITY = {"Development": 1.0, "Testing": 0.9, "Analysis": 0.8, "Investigation": 0.7, "Operations": 0.7,
-              "Design": 0.7, "Documentation": 0.5, "Planning": 0.5, "Learning": 0.5, "Communication": 0.3, "Other": 0.3}
+              "Design": 0.7, "Documentation": 0.5, "Planning": 0.5, "Learning": 0.5, "Communication": 0.3, "Other": 0.3,
+              "Personal": 0.0}
 LANGUAGES = set(_LANG_BY_EXT.values())
 TOOLS = {s for v in _SKILL_BY_COMMAND.values() for s in v} | {"Excel", "Jira", "Confluence", "GitHub", "GitLab", "Grafana",
                                                                 "Figma", "Kibana", "AWS", "Azure DevOps", "Git", "pytest"}
@@ -50,7 +51,7 @@ def score_skills(analyses: list[AnalysisRow], skill_states: dict[str, str], as_o
     end = as_of.isoformat()
     usage: dict[str, list[AnalysisRow]] = defaultdict(list)
     for a in analyses:
-        if a.state == TruthState.REJECTED or not (start <= a.day <= end):
+        if a.state == TruthState.REJECTED or a.category == "Personal" or not (start <= a.day <= end):
             continue
         for s in a.skills or []:
             usage[s].append(a)

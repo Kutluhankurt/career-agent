@@ -10,8 +10,8 @@ from rich.panel import Panel
 from rich.table import Table
 
 from career.agent import read_agent_info
-from career.ai import PROVIDERS, get_provider
-from career.ai.keys import has_key, set_key
+from career.ai import get_provider
+from career.cli.ai_choice import check_ai, choose_ai
 from career.analysis.confidence import band
 from career.cli.output import console, duration
 from career.config import get_paths, load_settings, save_settings
@@ -61,19 +61,9 @@ def setup() -> None:
     projects = _ask_list("What are your current projects? (comma separated)", current.projects)
     tools = _ask_list("Which tools do you use? (comma separated)", current.tools)
     screen = typer.confirm("Enable advanced screen understanding? (reads nothing until you turn it on)", default=False)
-    console.print("\nAI provider for understanding sessions: " + " · ".join(PROVIDERS))
-    console.print("[dim]'none' works fully offline with built-in rules. You can change this any time.[/]")
-    provider = typer.prompt("Provider", default=current.ai_provider if current.ai_provider in PROVIDERS else "none",
-                            type=click.Choice(PROVIDERS))
-    if provider in ("claude", "openai", "gemini") and not has_key(provider):
-        key = typer.prompt(f"{provider} API key (stored in your OS keychain, leave empty to skip)", default="",
-                           hide_input=True, show_default=False)
-        if key:
-            try:
-                set_key(provider, key)
-                console.print("[green]Key saved to the keychain.[/]")
-            except Exception as exc:  # noqa: BLE001
-                console.print(f"[yellow]Couldn't save to the keychain ({exc}). Set the API key as an environment variable instead.[/]")
+    console.print("\nWho should help understand your work? Window titles, file names and commits of a session are\n"
+                  "sent to the AI you pick; nothing else. You can change this any time with [bold]career config ai[/].")
+    provider, model = choose_ai(current.ai_provider)
     start_at_login = typer.confirm("Start Career Agent when you log in?", default=current.autostart)
 
     profile = Profile(name=name, job_title=job, focus=focus, projects=projects, tools=tools, screen_understanding=screen,
@@ -81,9 +71,12 @@ def setup() -> None:
     store.save_profile(profile)
     ensure_profile_projects(store)
     settings = load_settings(paths.config)
+    if settings.ai.provider != provider:
+        settings.ai.model = model
     settings.ai.provider = provider
     settings.privacy.screen_understanding = screen
     save_settings(settings, paths.config)
+    check_ai(provider, settings.ai.model)
     if start_at_login:
         console.print(f"Autostart: {autostart.enable()}")
     else:

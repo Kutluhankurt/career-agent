@@ -13,6 +13,7 @@ from datetime import date, timedelta
 
 from career.ai.base import AIProvider
 from career.analysis.analyzer import AI_FAILED, analyze
+from career.analysis.classifier import NOT_WORK
 from career.analysis.context import ProfileContext, build_context
 from career.analysis.models import WorkSession
 from career.analysis.service import day_bounds, rebuild_day
@@ -103,6 +104,8 @@ class MemoryEngine:
             # AI looks at finished sessions only; open ones get rules for now
             use_provider = provider if not session.is_open else None
             result, by, model = analyze(ctx, project.name if project else None, use_provider, deep=deep)
+            if result.category in NOT_WORK:
+                project = None  # personal time belongs to no project
             if provider and by == "rules" and model != AI_FAILED and not session.is_open and result.confidence < 0.8:
                 pending_ai += 1  # the AI wasn't reachable: these wait for the next run
             now = self.store.now()

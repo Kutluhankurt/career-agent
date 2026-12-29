@@ -18,7 +18,7 @@ def learning_day(store: MemoryStore, today: date) -> int | None:
     return day if day <= LEARNING_DAYS else None
 
 
-_NOT_REVIEWED = {"Communication", "Other"}  # not career evidence on their own
+_NOT_REVIEWED = {"Communication", "Other", "Personal"}  # not career evidence on their own
 
 
 def _group_key(a: AnalysisRow) -> str:

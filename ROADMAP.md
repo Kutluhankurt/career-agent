@@ -42,7 +42,7 @@ Legend: ✅ built and tested · 🟡 built, not verified on that platform/servic
 ## Measured (Linux, this machine)
 
 - Agent at steady state: **0.17 % of one CPU core**, ~75 MB RSS, 101 repositories found, 25 watched.
-- 150 Python tests (unit + integration) and 26 dashboard tests pass; 4 platform smoke tests pass on Linux X11.
+- 194 Python tests (unit + integration) and 26 dashboard tests pass; 4 platform smoke tests pass on Linux X11.
 - Dashboard checked against the real API with seeded data: 7 screens × light/dark × desktop/phone with no console errors, failed API calls or horizontal overflow; review confirm, timeline sheet, CV evidence lines and web onboarding driven in Chrome.
 - Standalone binary (`scripts/build_binary.py`): 54.7 MB, start / status / stop verified.
 
@@ -50,7 +50,8 @@ Legend: ✅ built and tested · 🟡 built, not verified on that platform/servic
 
 1. Run `uv run pytest -m platform` and a day of real use on **Windows** and **macOS**
    (Accessibility permission flow on macOS; `pythonw` autostart on Windows).
-2. Run one real analysis per AI provider with a key (`career config ai`, then `career analyze --deep --days 1`).
+2. Run one real analysis per AI provider (`career config ai`, then `career analyze --deep --days 1`).
+   Claude Code is verified on Linux; Codex, Ollama and the API providers still need a real run.
 3. Build the binary on each target OS/arch (PyInstaller doesn't cross-compile) and host the
    install scripts somewhere (`career-agent.dev` from the plan doesn't exist yet).
 4. A week of real usage to tune session thresholds and review volume on real data.

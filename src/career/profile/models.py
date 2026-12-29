@@ -11,7 +11,7 @@ class Profile(BaseModel):
     tools: list[str] = Field(default_factory=list)
     screen_understanding: bool = False
     autostart: bool = False
-    ai_provider: str = "none"   # claude | gemini | openai | local | none
+    ai_provider: str = "none"   # claude-code | codex | local | claude | openai | gemini | none
     language: str = "en"
     setup_at: datetime | None = None
 

@@ -37,6 +37,8 @@ class FileActivity:
         self._queue: "queue.Queue[Event]" = queue.Queue()
         self._last: dict[str, float] = {}
         self._observer = None
+        self._handler = None
+        self._watches: dict[Path, object] = {}
 
     def start(self) -> None:
         try:
@@ -55,14 +57,32 @@ class FileActivity:
                 outer.record(Path(path), event.event_type)
 
         self._observer = Observer()
+        self._handler = Handler()
         for root in self.roots:
-            try:
-                self._observer.schedule(Handler(), str(root), recursive=True)
-            except OSError as exc:
-                log.warning("Cannot watch %s: %s", root, exc)
+            self._schedule(root)
         self._observer.daemon = True
         self._observer.start()
         log.info("Watching %s folders for file activity", len(self.roots))
+
+    def _schedule(self, root: Path) -> bool:
+        try:
+            self._watches[root] = self._observer.schedule(self._handler, str(root), recursive=True)
+            return True
+        except OSError as exc:
+            log.warning("Cannot watch %s: %s", root, exc)
+            return False
+
+    def watch(self, roots: list[Path], drop: list[Path] = ()) -> None:
+        """Follow more folders while running (a repo created or cloned today), letting go of `drop`."""
+        for root in drop:
+            watch = self._watches.pop(root, None)
+            if watch is not None and self._observer:
+                self._observer.unschedule(watch)
+        kept = [r for r in self.roots if r not in drop]
+        added = [r for r in roots if r not in kept and (self._observer is None or self._schedule(r))]
+        self.roots = kept + added  # replaced, not mutated: record() runs on watchdog threads
+        if added:
+            log.info("Watching %s new folder(s) for file activity", len(added))
 
     def stop(self) -> None:
         if self._observer:

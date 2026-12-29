@@ -3,7 +3,7 @@
 export type TruthState = "observed" | "inferred" | "confirmed" | "rejected";
 
 export type EvidenceType =
-  | "application" | "window" | "file" | "git" | "browser" | "ticket" | "command" | "user_confirmation";
+  | "application" | "window" | "file" | "git" | "browser" | "ticket" | "command" | "user_confirmation" | "report";
 
 export interface Evidence {
   id: string;
@@ -36,7 +36,7 @@ export interface Session {
   files: string[];
   tickets: string[];
   workspaces: string[];
-  analyzed_by: string | null;    // "rules" | "claude" | "openai" | "gemini" | "local" | null
+  analyzed_by: string | null;    // "rules" | an AIProvider | null
 }
 
 export interface RawEvent { timestamp: string; type: string; application: string | null; title: string | null }
@@ -163,16 +163,23 @@ export interface Insights {
 export interface CVBullet { id: string; text: string; confidence: number; state: TruthState; evidence: Evidence[]; weak: boolean }
 export interface CV {
   name: string; title: string; summary: string;
-  experience: { project: string; color: number; bullets: CVBullet[] }[];
+  /** project: the title shown (outsider-readable); key: the internal project name it stands for */
+  experience: { project: string; key: string; color: number; bullets: CVBullet[] }[];
   skills: string[];
   generated_at: string | null;
 }
+
+/** AI on this computer first (no key), API keys last. */
+export type AIProvider = "claude-code" | "codex" | "local" | "claude" | "openai" | "gemini" | "none";
+
+/** An AI assistant found on this computer that can analyze without an API key. */
+export interface Assistant { provider: AIProvider; label: string; model: string }
 
 export interface Profile {
   name: string; job_title: string; focus: string;
   projects: string[]; tools: string[];
   screen_understanding: boolean; autostart: boolean;
-  ai_provider: "claude" | "gemini" | "openai" | "local" | "none";
+  ai_provider: AIProvider;
   language: "en" | "tr";
   setup_at: string | null;
 }
@@ -190,3 +197,61 @@ export type ReviewAction = "confirm" | "reject" | "edit";
 export type SessionDetail = Session & { raw_events: RawEvent[] };
 export type ProjectDetail = Project & { sessions: Session[]; achievements: Achievement[] };
 export interface MemoryResponse { items: MemoryItem[]; counts: Record<TruthState, number> }
+
+/** One line of a daily report, understood for a career (POST /api/worklog). */
+export interface WorklogItem {
+  id: string;
+  day: string;                   // "YYYY-MM-DD"
+  source: string;                // the line exactly as written
+  title: string;                 // CV wording (English when AI understood it)
+  context: string | null;        // the situation, for someone outside the company
+  outcome: string | null;        // only when the report states it
+  project: string | null;
+  project_color: number | null;  // set when the project is a known Career Memory project
+  customer: string | null;
+  category: string;
+  skills: string[];
+  minutes: number | null;        // read from "1 saat", "yarım saat", "45 dk"
+  value: "high" | "medium" | "low";
+  state: TruthState;
+  on_cv: boolean;
+  edited: boolean;
+}
+export interface WorklogEntry {
+  id: string;
+  day: string;
+  analyzed_by: string;           // "rules" or an AI provider
+  item_count: number;
+  on_cv_count: number;
+  minutes: number | null;
+  updated_at: string;
+}
+export type WorklogDetail = WorklogEntry & { raw_text: string; items: WorklogItem[] };
+export type WorklogPatch = Partial<Pick<WorklogItem, "title" | "context" | "outcome" | "project" | "customer" | "skills" | "value" | "on_cv" | "state">>;
+
+export interface CalendarDay {
+  date: string;
+  active_seconds: number;
+  session_count: number;
+  source: "career" | "tracefolio";   // "tracefolio": from before Career Agent was recording
+  projects: { id: string | null; name: string | null; color: number | null; active_seconds: number }[];
+}
+export interface CalendarResponse {
+  end: string;
+  days: CalendarDay[];
+}
+export interface JobPosting {
+  id: string;
+  source: string;
+  url: string;
+  title: string;
+  company: string;
+  location: string;
+  posted: string | null;
+  open_here: boolean;
+  text: string;
+}
+export interface JobSearch {
+  jobs: JobPosting[];
+  failed: string[];                   // feeds that did not answer
+}

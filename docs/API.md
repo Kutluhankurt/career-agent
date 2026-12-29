@@ -139,6 +139,7 @@ interface Status {
 | GET | `/api/sessions/{id}` | | `Session & { raw_events: RawEvent[] }` |
 | POST | `/api/sessions/{id}/review` | `{ action: "confirm" \| "reject" \| "edit"; activity?: string; project_id?: string; skills?: string[] }` | `Session` |
 | GET | `/api/review` | | `{ items: ReviewItem[] }` |
+| POST | `/api/review` | `{ action: "confirm" \| "reject"; ids: string[] }` (already reviewed ids are skipped) | `{ ok: true; remaining: number }` |
 | POST | `/api/review/{id}` | `{ action: "confirm" \| "reject" \| "edit" \| "answer"; title?: string; answer?: string }` | `{ ok: true; remaining: number }` |
 | GET | `/api/projects` | | `{ projects: Project[] }` |
 | GET | `/api/projects/{id}` | | `Project & { sessions: Session[]; achievements: Achievement[] }` |
@@ -153,9 +154,17 @@ interface Status {
 | GET | `/api/cv` | | `CV` |
 | POST | `/api/cv/regenerate` | | `CV` |
 | PATCH | `/api/cv/bullets/{id}` | `{ text: string }` | `CV` |
+| PUT | `/api/cv/sections` | `{ project: string, title: string }` | `CV` — the title a section shows; `project` is the section's `key`, an empty title shows the internal name again |
+| POST | `/api/cv/sections/suggest` | | `CV` — AI suggests outsider-readable titles for sections you didn't name (409 without AI) |
 | GET | `/api/cv/export?format=md\|docx\|pdf\|json` | | file download |
+| GET | `/api/worklog` | | `{ entries: WorklogEntry[] }` newest day first |
+| POST | `/api/worklog` | `{ text, date? }` | `WorklogDetail`. One report per day; posting the same day again replaces it but keeps lines you edited or decided on. Date comes from `date`, else the report's first line, else today |
+| GET | `/api/worklog/{id}` | | `WorklogDetail` |
+| DELETE | `/api/worklog/{id}` | | `{ ok: true }` |
+| PATCH | `/api/worklog/items/{id}` | `{ title?, context?, outcome?, project?, customer?, skills?, value?, on_cv?, state? }` | `WorklogItem`. Putting a line on the CV or editing it confirms it |
 | GET | `/api/profile` | | `Profile` |
 | PUT | `/api/profile` | `Profile` | `Profile` |
+| GET | `/api/ai/assistants` | | `Assistant[]`: AI on this computer usable without a key, best first |
 | GET | `/api/settings` | | `Settings` |
 | PUT | `/api/settings` | `Settings` | `Settings` |
 | POST | `/api/analyze` | `{ date?: string }` | `{ analyzed: number; pending: number }` |
@@ -206,16 +215,20 @@ interface Insights {
 interface CVBullet { id: string; text: string; confidence: number; state: TruthState; evidence: Evidence[]; weak: boolean }
 interface CV {
   name: string; title: string; summary: string;
-  experience: { project: string; color: number; bullets: CVBullet[] }[];
+  experience: { project: string; key: string; color: number; bullets: CVBullet[] }[];  // project: the title shown; key: internal name
   skills: string[];
   generated_at: string | null;
 }
+
+// AI on this computer first (no key), API keys last
+type AIProvider = "claude-code" | "codex" | "local" | "claude" | "openai" | "gemini" | "none";
+interface Assistant { provider: AIProvider; label: string; model: string }
 
 interface Profile {
   name: string; job_title: string; focus: string;
   projects: string[]; tools: string[];
   screen_understanding: boolean; autostart: boolean;
-  ai_provider: "claude" | "gemini" | "openai" | "local" | "none";
+  ai_provider: AIProvider;
   language: "en" | "tr";
   setup_at: string | null;
 }
@@ -230,6 +243,14 @@ interface Settings {
 }
 ```
 
+### Work log
+
+`WorklogItem`, `WorklogEntry` and `WorklogDetail` are defined in `dashboard/src/api/types.ts`. Each line of a daily
+report gets a CV line (`title`), `context` for an outsider, `outcome` only if the report states it, project, customer,
+category, skills, `minutes` read from the text ("yarım saat", "1 saat", "45 dk") and a career `value`
+(high | medium | low). AI wording is checked: no number that isn't in the line, no colleague's name. Lines with
+`on_cv` become CV bullets (merged per piece of work when AI is configured) backed by `report` evidence.
+
 ### SSE `/api/stream`
 
 `text/event-stream`, one message every 5 s and on change:
@@ -240,3 +261,12 @@ data: <Status JSON>
 ```
 
 Errors: non-2xx with `{ "detail": "human-readable message" }`.
+
+## Calendar and CV for a job posting
+
+- `GET /api/calendar?date=&weeks=26` → `{end, days: [{date, active_seconds, session_count, source, projects: [{id, name, color, active_seconds}]}]}`.
+  `source` is `tracefolio` for days before Career Agent was recording.
+- `GET /api/job/record` → `{profile, events, recorded}`: the CV record and the confirmed lines Career Agent recorded. `PUT /api/job/record {profile, event?}` saves it; 400 names the field that is wrong. The dashboard prepares the CV itself (`dashboard/src/engine`).
+- `career import-tracefolio <folder>` copies an existing Tracefolio profile into the record, once.
+- `GET /api/jobs?q=&country=TR&country_name=Turkey` → `{jobs: [{id, source, url, title, company, location, posted, open_here, text}], failed}`: open feeds without keys (Himalayas, Remotive, Jobicy, Remote OK, Arbeitnow), kept for 6 hours. Show the source name and its link. Messages follow the `X-Lang` header (`tr` or `en`).
+- `POST /api/job/link {url}` → one posting. LinkedIn, Indeed and Glassdoor links are refused with a message, never fetched.

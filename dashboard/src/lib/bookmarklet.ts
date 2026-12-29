@@ -1,0 +1,36 @@
+import type { JobPosting } from "../api/types";
+
+/** Runs on the posting the user has open, only when they press the bookmark. It reads that one page and
+ *  opens the dashboard with the text in the URL fragment, which browsers never send over the network. */
+const GRAB = String.raw`(function(){
+var d=document,skip={SCRIPT:1,STYLE:1,NOSCRIPT:1,BUTTON:1,SVG:1},block=/^(P|DIV|BR|UL|OL|H[1-6]|SECTION|ARTICLE|TR)$/;
+function w(n){if(n.nodeType===3)return n.nodeValue.replace(/\s+/g," ");if(n.nodeType!==1||skip[n.tagName.toUpperCase()])return "";
+var s="";for(var c=n.firstChild;c;c=c.nextSibling)s+=w(c);return n.tagName==="LI"?"\n- "+s.trim()+"\n":block.test(n.tagName)?"\n"+s+"\n":s}
+function clean(s){return s.split("\n").map(function(l){return l.trim()}).filter(function(l){return l&&l!=="-"}).join("\n")}
+var best="",sel=String(getSelection()||"");if(sel.length>200)best=clean(sel);
+var known=["#job-details",".jobs-description__content",".show-more-less-html__markup","#jobDescriptionText","[itemprop=description]","[class*=job-description i]","[id*=job-description i]","[class*=jobdescription i]"];
+for(var i=0;i<known.length&&!best;i++){var e=d.querySelector(known[i]);if(e){var t=clean(w(e));if(t.length>200)best=t}}
+if(!best){var hs=d.querySelectorAll("h1,h2,h3,h4,strong,span,p");for(var j=0;j<hs.length&&!best;j++){if(/^(about the job|full job description|job description|iş ilanı hakkında|iş tanımı|iş ilanının tam açıklaması|über den job|stellenbeschreibung|à propos de l.offre d.emploi|description du poste|acerca del empleo|descripción del empleo|sobre a vaga|descrição da vaga|informazioni sull.offerta di lavoro|over de vacature|functieomschrijving)$/i.test(hs[j].textContent.trim())){var a=hs[j];while(a&&a!==d.body){var x=clean(w(a));if(x.length>400){best=x;break}a=a.parentElement}}}}
+if(!best)best=clean(w(d.querySelector("main,article,[role=main]")||d.body));
+if(best.length<200){alert("__ALERT__");return}
+var h=d.querySelector(".job-details-jobs-unified-top-card__job-title,.top-card-layout__title,.jobsearch-JobInfoHeader-title,h1");
+var title=((h&&h.textContent)||d.title).replace(/\s+/g," ").trim().slice(0,160);
+open("__ORIGIN__/job#ilan="+encodeURIComponent(JSON.stringify({title:title,url:location.href,text:best.slice(0,30000)})),"_blank")
+})()`;
+
+export const bookmarklet = (origin: string, notFound: string) =>
+  `javascript:${encodeURIComponent(GRAB.replace("__ORIGIN__", origin).replace("__ALERT__", notFound))}`;
+
+/** The posting handed over by the bookmark, or null. Any site can open this address, so nothing in it is trusted. */
+export function postingFromHash(hash: string): JobPosting | null {
+  if (!hash.startsWith("#ilan=")) return null;
+  try {
+    const raw = JSON.parse(decodeURIComponent(hash.slice(6))) as Record<string, unknown>;
+    const url = new URL(String(raw.url));
+    const text = String(raw.text ?? "").slice(0, 60_000);
+    if (!/^https?:$/.test(url.protocol) || !text.trim()) return null;
+    return { id: url.href, source: url.hostname.replace(/^www\./, ""), url: url.href, title: String(raw.title ?? "").slice(0, 200), company: "", location: "", posted: null, open_here: true, text };
+  } catch {
+    return null;
+  }
+}

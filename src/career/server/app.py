@@ -6,15 +6,18 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from career import __version__
 from career.agent import pause, read_agent_info, read_pause, resume
-from career.ai import get_provider
+from career.ai import API_PROVIDERS, PROVIDERS, get_provider
+from career.ai.assistants import detect
 from career.ai.keys import has_key
 from career.career import cv as cv_engine
+from career.career import jobrecord, jobs, worklog
 from career.career.evidence import TruthState
 from career.career.memory import MemoryEngine
 from career.career.projects import ensure_profile_projects, merge_projects
@@ -171,6 +174,17 @@ def create_app(paths: Paths | None = None) -> FastAPI:
     def get_review():
         return {"items": Reports(db).review_items()}
 
+    @app.post("/api/review")
+    def post_review_all(body: schemas.ReviewAllBody):
+        """Confirms or rejects the listed items; ones already reviewed are skipped."""
+        st = store()
+        for review_id in dict.fromkeys(body.ids):
+            try:
+                resolve(st, review_id, body.action)
+            except KeyError:
+                continue
+        return {"ok": True, "remaining": len(st.reviews())}
+
     @app.post("/api/review/{review_id}")
     def post_review(review_id: str, body: schemas.ReviewBody):
         try:
@@ -262,6 +276,45 @@ def create_app(paths: Paths | None = None) -> FastAPI:
             raise HTTPException(400, "period must be week or month.")
         return Reports(db).insights(period)
 
+    # --- work log (daily reports) --------------------------------------------------------------
+    @app.get("/api/worklog")
+    def get_worklog():
+        return {"entries": worklog.entries(store())}
+
+    @app.post("/api/worklog")
+    def post_worklog(body: schemas.WorklogBody):
+        st = store()
+        s = settings()
+        try:
+            entry = worklog.save_report(st, body.text, _day(body.date) if body.date else None, get_provider(s.ai))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return worklog.entry_detail(st, entry.id)
+
+    @app.get("/api/worklog/{entry_id}")
+    def get_worklog_entry(entry_id: str):
+        detail = worklog.entry_detail(store(), entry_id)
+        if detail is None:
+            raise HTTPException(404, "That report no longer exists.")
+        return detail
+
+    @app.delete("/api/worklog/{entry_id}")
+    def delete_worklog_entry(entry_id: str):
+        try:
+            worklog.delete_entry(store(), entry_id)
+        except KeyError as exc:
+            raise HTTPException(404, "That report no longer exists.") from exc
+        return {"ok": True}
+
+    @app.patch("/api/worklog/items/{item_id}")
+    def patch_worklog_item(item_id: str, body: schemas.WorklogItemPatch):
+        st = store()
+        try:
+            row = worklog.update_item(st, item_id, **body.model_dump(exclude_unset=True))
+        except KeyError as exc:
+            raise HTTPException(404, "That report line no longer exists.") from exc
+        return worklog.item_dict(st, row)
+
     # --- cv -------------------------------------------------------------------------------
     @app.get("/api/cv")
     def get_cv():
@@ -281,6 +334,19 @@ def create_app(paths: Paths | None = None) -> FastAPI:
             cv_engine.edit_bullet(store(), bullet_id, body.text)
         except KeyError as exc:
             raise HTTPException(404, "That bullet no longer exists. Regenerate the CV and try again.") from exc
+        return cv_engine.to_dict(cv_engine.load(store()))
+
+    @app.put("/api/cv/sections")
+    def put_section_title(body: schemas.SectionTitleBody):
+        cv_engine.set_section_title(store(), body.project, body.title)
+        return cv_engine.to_dict(cv_engine.load(store()))
+
+    @app.post("/api/cv/sections/suggest")
+    def suggest_section_titles():
+        provider = get_provider(settings().ai)
+        if not provider or not provider.available():
+            raise HTTPException(409, "No AI is set up to suggest titles. Write them yourself, or set up AI in Settings.")
+        cv_engine.name_sections(store(), provider, redo=True)
         return cv_engine.to_dict(cv_engine.load(store()))
 
     @app.get("/api/cv/export")
@@ -306,6 +372,48 @@ def create_app(paths: Paths | None = None) -> FastAPI:
             raise HTTPException(400, "format must be md, docx, pdf or json.")
         return FileResponse(path, media_type=media, filename=path.name)
 
+    # --- calendar & CV for a job posting -------------------------------------------------------
+    @app.get("/api/calendar")
+    def get_calendar(date: str | None = None, weeks: int = 26):
+        end = _day(date)
+        days = Reports(db).calendar(end, min(max(weeks, 1), 53))
+        Reports.add_earlier_days(days, jobrecord.earlier_days(store()))
+        return {"end": end.isoformat(), "days": days}
+
+    @app.get("/api/jobs")
+    def get_jobs(q: str = "", country: str = Query("US", pattern="^[A-Z]{2}$"), country_name: str = Query("", max_length=60),
+                 lang: str = Header("en", alias="X-Lang")):
+        """Postings from open job feeds. The dashboard ranks them by the person's own record."""
+        query = " ".join(q.split())[:80]
+        if not query:
+            raise HTTPException(400, "Aranacak bir iş yaz, örneğin: AI Engineer." if lang == "tr" else "Type a job to search for, such as AI Engineer.")
+        found, failed = jobs.search(query, paths.home / "cache" / "jobs", country, country_name)
+        return {"jobs": found[:200], "failed": failed}
+
+    @app.post("/api/job/link")
+    def post_job_link(body: schemas.JobLinkBody, lang: str = Header("en", alias="X-Lang")):
+        try:
+            return jobs.from_link(body.url)
+        except jobs.JobError as exc:
+            raise HTTPException(400, exc.text(lang)) from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(400, "Bu ilan okunamadı. Metni kopyalayıp yapıştır." if lang == "tr" else "This posting could not be read. Copy and paste its text.") from exc
+
+    @app.get("/api/job/record")
+    def get_job_record():
+        return jobrecord.load(store())
+
+    @app.put("/api/job/record")
+    def put_job_record(body: dict = Body(...), lang: str = Header("en", alias="X-Lang")):
+        try:
+            profile = jobrecord.Profile.model_validate(body.get("profile"))
+            event = jobrecord.Event.model_validate(body["event"]) if body.get("event") else None
+        except ValidationError as exc:
+            field = str(next((p for p in reversed(exc.errors()[0]["loc"]) if isinstance(p, str)), ""))
+            raise HTTPException(400, f"Bu cevap kaydedilemedi, şu alanı kontrol et: {field}" if lang == "tr"
+                                else f"This answer could not be saved. Check this field: {field}") from exc
+        return jobrecord.save(store(), profile, event)
+
     # --- profile & settings -------------------------------------------------------------------
     @app.get("/api/profile")
     def get_profile():
@@ -317,16 +425,23 @@ def create_app(paths: Paths | None = None) -> FastAPI:
         saved = st.save_profile(profile.model_copy(update={"setup_at": st.get_profile().setup_at or profile.setup_at}))
         ensure_profile_projects(st)
         s = settings()
-        if saved.ai_provider in ("claude", "gemini", "openai", "local", "none") and s.ai.provider != saved.ai_provider:
+        if saved.ai_provider in PROVIDERS and s.ai.provider != saved.ai_provider:
             s.ai.provider = saved.ai_provider
+            # a model name belongs to one provider; Ollama gets the model that was found
+            s.ai.model = next((a["model"] for a in detect() if a["provider"] == saved.ai_provider), "")
         s.general.language = saved.language
         save_settings(s, paths.config)
         return saved.model_dump(mode="json")
 
     def settings_dict(s: Settings) -> dict:
         d = s.model_dump()
-        d["ai"]["key_configured"] = s.ai.provider in ("local", "none") or has_key(s.ai.provider)
+        d["ai"]["key_configured"] = s.ai.provider not in API_PROVIDERS or has_key(s.ai.provider)
         return d
+
+    @app.get("/api/ai/assistants")
+    def ai_assistants():
+        """AI already on this computer (no API key needed), best first."""
+        return detect()
 
     @app.get("/api/settings")
     def get_settings():

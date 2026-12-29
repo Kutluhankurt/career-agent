@@ -33,7 +33,12 @@ def _v4_indexes(conn: Connection) -> None:
     conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_review_kind_ref ON review_items (kind, ref_id)"))
 
 
-MIGRATIONS: list[Callable[[Connection], None]] = [_v1_initial, _v2_sessions, _v3_career_memory, _v4_indexes]
+def _v5_worklog(conn: Connection) -> None:
+    for name in ("worklog_entries", "worklog_items"):
+        Base.metadata.tables[name].create(conn, checkfirst=True)
+
+
+MIGRATIONS: list[Callable[[Connection], None]] = [_v1_initial, _v2_sessions, _v3_career_memory, _v4_indexes, _v5_worklog]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

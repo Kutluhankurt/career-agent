@@ -6,13 +6,15 @@ import type { Status } from "../api/types";
 import { useDismiss } from "../lib/hooks";
 import { MEMORY_BUMP, MEMORY_UNBUMP } from "../lib/fly";
 import { formatTime } from "../lib/format";
+import { useLang } from "../lib/locale";
 import { Icons, Segmented, type SegOption } from "./ui";
 import { useToast } from "./Toast";
 
-type Tab = "today" | "timeline" | "review" | "memory" | "cv";
-const PATHS: Record<Tab, string> = { today: "/", timeline: "/timeline", review: "/review", memory: "/memory", cv: "/cv" };
-const LABELS: Record<Tab, string> = { today: "Today", timeline: "Timeline", review: "Review", memory: "Memory", cv: "CV" };
-const TABS: Tab[] = ["today", "timeline", "review", "memory", "cv"];
+type Tab = "today" | "timeline" | "report" | "review" | "memory" | "cv" | "calendar" | "job";
+const PATHS: Record<Tab, string> = { today: "/", timeline: "/timeline", report: "/report", review: "/review", memory: "/memory", cv: "/cv", calendar: "/calendar", job: "/job" };
+const LABELS: Record<Tab, string> = { today: "Today", timeline: "Timeline", report: "Report", review: "Review", memory: "Memory", cv: "CV", calendar: "Calendar", job: "Job CV" };
+const LABELS_TR: Partial<Record<Tab, string>> = { calendar: "Takvim", job: "İlana CV" };
+const TABS: Tab[] = ["today", "timeline", "report", "calendar", "review", "memory", "cv", "job"];
 
 function activeTab(pathname: string): Tab | "" {
   if (pathname === "/") return "today";
@@ -112,15 +114,17 @@ export function Shell() {
   const current = activeTab(pathname);
   const review = status?.review_count ?? 0;
   const memory = status?.memory_count ?? 0;
+  const { lang } = useLang();
+  const labelOf = (t: Tab) => (lang === "tr" && LABELS_TR[t]) || LABELS[t];
   const options: SegOption<Tab>[] = TABS.map((t) => ({
     value: t,
-    label: LABELS[t],
+    label: labelOf(t),
     badge: t === "review" ? review : t === "memory" ? memory : null,
     badgeGrey: t === "memory",
     bump: t === "memory" && bump,
     attrs: t === "memory" ? { "data-mem-target": "" } : undefined,
   }));
-  const tabIcon: Record<Tab, JSX.Element> = { today: Icons.today, timeline: Icons.timeline, review: Icons.review, memory: Icons.memory, cv: Icons.cv };
+  const tabIcon: Record<Tab, JSX.Element> = { today: Icons.today, timeline: Icons.timeline, report: Icons.log, review: Icons.review, memory: Icons.memory, cv: Icons.cv, calendar: Icons.calendar, job: Icons.job };
 
   return (
     <>
@@ -156,7 +160,7 @@ export function Shell() {
             {...(t === "memory" ? { "data-mem-target": "" } : {})}
           >
             {tabIcon[t]}
-            {LABELS[t]}
+            {labelOf(t)}
             {t === "review" && review > 0 && <span className="badge num">{review}</span>}
           </NavLink>
         ))}

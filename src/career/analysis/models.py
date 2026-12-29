@@ -20,6 +20,8 @@ class WorkSession(BaseModel):
     tickets: dict[str, float] = Field(default_factory=dict)
     files: dict[str, float] = Field(default_factory=dict)
     titles: list[str] = Field(default_factory=list, description="Most-used window titles")
+    topics: dict[str, float] = Field(default_factory=dict, description="kind of work the titles suggest → seconds")
+    subjects: dict[str, float] = Field(default_factory=dict, description="what the windows were about → seconds")
     event_ids: list[str] = Field(default_factory=list)
 
     @property

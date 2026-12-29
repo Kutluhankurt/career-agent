@@ -9,10 +9,23 @@ export function Sparkline({ values, color = "var(--blue)", width = 120, height =
   const step = (width - pad * 2) / (values.length - 1);
   const pts = values.map((v, i) => [pad + i * step, height - pad - (v / max) * (height - pad * 2)] as const);
   const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  // Revealed with a clip, not pathLength: Chrome measures dashes in user space while a
+  // non-scaling stroke is drawn in screen space, so a dash-drawn line comes out broken.
   return (
-    <svg className="spark" viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" role="img" aria-label={`Last ${values.length} days, peak ${formatDuration(max)}`}>
-      <motion.path d={d} fill="none" stroke={color} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1, ease: [0.25, 1, 0.5, 1] }} />
-    </svg>
+    <motion.svg
+      className="spark"
+      viewBox={`0 0 ${width} ${height}`}
+      width="100%"
+      height={height}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`Last ${values.length} days, peak ${formatDuration(max)}`}
+      initial={{ clipPath: "inset(0 100% 0 0)" }}
+      animate={{ clipPath: "inset(0 0% 0 0)" }}
+      transition={{ duration: 1, ease: [0.25, 1, 0.5, 1] }}
+    >
+      <path d={d} fill="none" stroke={color} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </motion.svg>
   );
 }
 

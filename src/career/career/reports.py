@@ -8,6 +8,7 @@ from career.analysis.models import WorkSession
 from career.analysis.service import day_bounds
 from career.career.evidence import TruthState
 from career.career.review import describe
+from career.analysis.classifier import NOT_WORK
 from career.career.skills import category_of, score_skills
 from career.career.store import MemoryStore
 from career.database.database import Database
@@ -66,10 +67,40 @@ class Reports:
                for e in events if e.id in ids or e.type.value in ("file_changed", "git_activity", "idle_started", "idle_ended")]
         return {**self.session(s), "raw_events": raw}
 
+    # calendar --------------------------------------------------------------------------
+    def calendar(self, end: date, weeks: int) -> list[dict]:
+        """Every day from the Monday `weeks` weeks before `end`'s week, with work time per project."""
+        first = end - timedelta(days=end.weekday() + 7 * (weeks - 1))
+        days = {(first + timedelta(days=n)).isoformat(): {} for n in range((end - first).days + 1)}
+        counts: Counter = Counter()
+        for a in self.store.analyses(since_day=first.isoformat(), until_day=end.isoformat()):
+            if a.state == TruthState.REJECTED or a.category in NOT_WORK or a.day not in days:
+                continue
+            ref = self.project_ref(a.project_id) or {"id": None, "name": None, "color": None}
+            row = days[a.day].setdefault(ref["id"], {**ref, "active_seconds": 0})
+            row["active_seconds"] += round(a.active_seconds)
+            counts[a.day] += 1
+        return [{"date": d, "active_seconds": sum(p["active_seconds"] for p in ps.values()), "session_count": counts[d],
+                 "source": "career", "projects": sorted(ps.values(), key=lambda p: -p["active_seconds"])}
+                for d, ps in days.items()]
+
+    @staticmethod
+    def add_earlier_days(days: list[dict], earlier: list[dict]) -> None:
+        """Fill the days before the first recorded one from an imported Tracefolio folder. Recorded days are never touched."""
+        known = {e["date"]: e["projects"] for e in earlier}
+        for day in days:
+            if day["session_count"]:
+                return
+            projects = [{"id": None, "name": p["name"], "color": None, "active_seconds": round(p["minutes"] * 60)}
+                        for p in known.get(day["date"], []) if p["minutes"]]
+            if projects:
+                projects.sort(key=lambda p: -p["active_seconds"])
+                day.update(source="tracefolio", projects=projects, active_seconds=sum(p["active_seconds"] for p in projects))
+
     # today -----------------------------------------------------------------------------
     def today(self, day: date) -> dict:
         sessions = self.sessions(day)
-        meaningful = [s for s in sessions if s["state"] != TruthState.REJECTED]
+        meaningful = [s for s in sessions if s["state"] != TruthState.REJECTED and s["category"] not in NOT_WORK]
         monday = day - timedelta(days=day.weekday())
         week = []
         for i in range(7):
@@ -250,7 +281,7 @@ class Reports:
         cats = Counter((a.category, a.project_id) for a in rows)
         repeated = []
         for (cat, pid), n in cats.most_common(4):
-            if n >= 3 and cat not in ("Other", "Communication"):
+            if n >= 3 and cat not in ("Other", "Communication", *NOT_WORK):
                 ref = self.project_ref(pid)
                 repeated.append(f"{n} {cat.lower()} sessions" + (f" on {ref['name']}" if ref else ""))
         recent_projects = {a.project_id for a in rows}

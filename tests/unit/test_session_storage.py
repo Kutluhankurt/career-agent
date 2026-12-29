@@ -41,3 +41,33 @@ def test_upgrade_from_v1_database(tmp_path):
     with db.engine.connect() as c:
         assert c.exec_driver_sql("PRAGMA user_version").scalar() == SCHEMA_VERSION
     assert db.count_sessions() == 0
+
+
+def test_lexicon_knows_repos_and_profile_names(tmp_path):
+    from career.analysis.service import build_lexicon
+    from career.career.store import MemoryStore
+
+    db = Database(tmp_path / "c.db")
+    store = MemoryStore(db)
+    store.set_state("known_repos", ["Config Switcher", "Html"])
+    profile = store.get_profile()
+    profile.projects = ["AI safety camera testing for MobileAI / VisionAI"]
+    store.save_profile(profile)
+    lexicon = build_lexicon(db)
+    assert lexicon.match("ConfigSwitcherFix") == {"Config Switcher"}
+    assert lexicon.match("VisionAI saha testi") == {"VisionAI"}
+    assert lexicon.match("Html page") == set()
+
+
+def test_lexicon_shows_project_spelling_for_lowercase_aliases(tmp_path):
+    from career.analysis.service import build_lexicon
+    from career.career.projects import ProjectEngine
+    from career.career.store import MemoryStore, new_id
+    from career.database.models import ProjectRow
+
+    db = Database(tmp_path / "c.db")
+    store = MemoryStore(db)
+    store.save(ProjectRow(id=new_id(), name="Config Switcher Fix", state="inferred", color=0,
+                          aliases=["workspace:configswitcherfix"], created_at=store.now()))
+    assert build_lexicon(db).match("ConfigSwitcherFix") == {"Config Switcher Fix"}
+    assert ProjectEngine(store).by_alias("workspace:config switcher fix").name == "Config Switcher Fix"

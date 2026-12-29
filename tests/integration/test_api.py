@@ -66,6 +66,21 @@ def test_review_queue(api):
     assert api.post(f"/api/review/{question['id']}", json={"action": "confirm"}).status_code == 404
 
 
+@pytest.mark.parametrize(("action", "state"), [("confirm", "confirmed"), ("reject", "rejected")])
+def test_review_all(api, action, state):
+    items = api.get("/api/review").json()["items"]
+    ids = [i["id"] for i in items]
+    kept, done = ids[0], ids[1]
+    api.post(f"/api/review/{done}", json={"action": action})
+    r = api.post("/api/review", json={"action": action, "ids": ids[1:]})  # `done` is skipped, not an error
+    assert r.json() == {"ok": True, "remaining": 1}
+    assert [i["id"] for i in api.get("/api/review").json()["items"]] == [kept]
+    achievements = {a["id"]: a["state"] for a in api.get("/api/achievements").json()["achievements"]}
+    reviewed = [i["ref_id"] for i in items[1:] if i["kind"] == "achievement"]
+    assert all(achievements.get(ref, state) == state for ref in reviewed)
+    assert api.post("/api/review", json={"action": "edit", "ids": ids}).status_code == 422
+
+
 def test_projects_skills_achievements_memory(api):
     projects = api.get("/api/projects").json()["projects"]
     assert projects[0]["name"] == "Supervisor" and len(projects[0]["sparkline"]) == 30
@@ -144,3 +159,30 @@ def test_sse_stream_route_is_registered(api):
     # The stream runs until the client disconnects; route presence and media type are what we can check synchronously.
     route = next(r for r in api.app.routes if getattr(r, "path", "") == "/api/stream")
     assert "GET" in route.methods
+
+
+def test_worklog(api):
+    report = "09.12.2026\n-Router failover testi tekrarlandı ve testlerden geçti.\n-Stok listesi kontrol edildi.\n-Loglar incelendi. 1 saat\n"
+    entry = api.post("/api/worklog", json={"text": report}).json()
+    assert entry["day"] == "2026-12-09" and entry["item_count"] == 3 and entry["minutes"] == 60
+    assert entry["analyzed_by"] == "rules" and entry["raw_text"].startswith("09.12.2026")
+    keys = {"id", "day", "source", "title", "context", "outcome", "project", "project_color", "customer", "category", "skills",
+            "minutes", "value", "state", "on_cv", "edited"}
+    assert set(entry["items"][0]) == keys
+    listed = api.get("/api/worklog").json()["entries"]
+    assert [e["id"] for e in listed] == [entry["id"]] and listed[0]["on_cv_count"] == 0
+
+    item = entry["items"][0]["id"]
+    patched = api.patch(f"/api/worklog/items/{item}", json={"title": "Validated router failover after vendor feedback",
+                                                             "project": "Supervisor", "on_cv": True}).json()
+    assert patched["state"] == "confirmed" and patched["project"] == "Supervisor" and patched["project_color"] is not None
+    cv = api.post("/api/cv/regenerate").json()
+    lines = [b for e in cv["experience"] if e["project"] == "Supervisor" for b in e["bullets"]]
+    assert any(b["text"] == "Validated router failover after vendor feedback." and b["evidence"][0]["type"] == "report"
+               for b in lines)
+
+    assert api.get(f"/api/worklog/{entry['id']}").json()["items"][0]["on_cv"] is True
+    assert api.post("/api/worklog", json={"text": "   \n  "}).status_code in (400, 422)
+    assert api.patch("/api/worklog/items/nope", json={"on_cv": True}).status_code == 404
+    assert api.delete(f"/api/worklog/{entry['id']}").json() == {"ok": True}
+    assert api.get(f"/api/worklog/{entry['id']}").status_code == 404

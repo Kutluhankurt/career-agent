@@ -78,6 +78,9 @@ class Agent:
         self._running = False
         self._last_rebuild = 0.0
         self._last_git = 0.0
+        self._last_scan = time.monotonic()  # startup discovery counts as the first scan
+        self._scan_thread: threading.Thread | None = None
+        self._discovered: list[Path] | None = None  # handed from the scan thread to the loop
         self._last_memory = time.monotonic()  # first full analysis after one interval, not at boot
         self._memory_day = utc_now().astimezone().date()
         self._memory_thread: threading.Thread | None = None
@@ -121,7 +124,8 @@ class Agent:
             repos = discover_repos(self.settings.collector.repo_roots, self.settings.collector.repo_scan_depth)
             log.info("Found %s Git repositories", len(repos))
             self.git = GitWatcher(repos)
-            if self.settings.privacy.file_tracking and repos:
+            self._remember_repos()
+            if self.settings.privacy.file_tracking:
                 # watching is recursive and OS watch handles are limited: follow the
                 # repositories used most recently
                 files = FileActivity(sorted(repos, key=_recent_activity, reverse=True)[:MAX_WATCHED_REPOS])
@@ -129,6 +133,38 @@ class Agent:
                 self.files = files
         except Exception:  # noqa: BLE001
             log.exception("Context sources unavailable; window tracking continues")
+
+    def _remember_repos(self) -> None:
+        """Repository names let the session engine recognise the work in any window title."""
+        from career.career.store import MemoryStore
+
+        try:
+            MemoryStore(self.db).set_state("known_repos", sorted(self.git.repos))
+        except Exception:  # noqa: BLE001
+            log.exception("Could not save repository names")
+
+    def _rescan_repos(self) -> None:
+        """Repositories created or cloned after startup: found off the loop, adopted in _adopt_repos."""
+        try:
+            self._discovered = discover_repos(self.settings.collector.repo_roots, self.settings.collector.repo_scan_depth)
+        except Exception:  # noqa: BLE001
+            log.exception("Repository rescan failed")
+
+    def _adopt_repos(self) -> None:
+        found, self._discovered = self._discovered, None
+        if found is None or not self.git:
+            return
+        new = self.git.add(found)
+        if not new:
+            return
+        log.info("Found %s new Git repositories: %s", len(new), ", ".join(r.name for r in new))
+        self._remember_repos()
+        now = time.monotonic()
+        for repo in new:
+            self._active_repos[repo] = now  # new means just created or cloned: worth a look
+        if self.files:
+            watched = sorted(set(self.files.roots) | set(new), key=_recent_activity, reverse=True)
+            self.files.watch(watched[:MAX_WATCHED_REPOS], drop=watched[MAX_WATCHED_REPOS:])
 
     def _tick(self) -> None:
         if self.is_paused():
@@ -139,6 +175,12 @@ class Agent:
         self._note_active_repos(events)
         self._store(events)
         now = time.monotonic()
+        self._adopt_repos()
+        if self.git and now - self._last_scan >= self.settings.collector.repo_rescan_interval and not (
+                self._scan_thread and self._scan_thread.is_alive()):
+            self._last_scan = now
+            self._scan_thread = threading.Thread(target=self._rescan_repos, name="repo-rescan", daemon=True)
+            self._scan_thread.start()
         if self.git and now - self._last_git >= self.settings.collector.git_interval:
             self._last_git = now
             self._store(self._check_git())

@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { answer, prepare, type AnswerValues, type CareerRecord } from "../engine";
+import { countryName, currentLang } from "../lib/locale";
 import { api, MOCK, UnreachableError } from "./client";
 import type {
   Achievement,
+  CalendarResponse,
   CV,
+  JobPosting,
+  
+  JobSearch,
+  
   Insights,
   MemoryResponse,
   Profile,
+  Assistant,
   Project,
   ProjectDetail,
   ReviewItem,
@@ -17,6 +25,10 @@ import type {
   Status,
   Today,
   TruthState,
+  WorklogDetail,
+  WorklogEntry,
+  WorklogItem,
+  WorklogPatch,
 } from "./types";
 
 const STATUS_KEY = ["status"] as const;
@@ -103,6 +115,8 @@ export const useInsights = (period: "week" | "month") =>
 export const useCV = () => useQuery({ queryKey: ["cv"], queryFn: () => api.get<CV>("/cv") });
 export const useProfile = () => useQuery({ queryKey: ["profile"], queryFn: () => api.get<Profile>("/profile") });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api.get<Settings>("/settings") });
+export const useAssistants = () =>
+  useQuery({ queryKey: ["assistants"], queryFn: () => api.get<Assistant[]>("/ai/assistants"), staleTime: 60_000 });
 
 /** Invalidate everything that a change to career memory can affect. */
 function useRefresh() {
@@ -164,6 +178,20 @@ export function useReviewItem() {
   });
 }
 
+/** Confirms or rejects many review items in one request. */
+export function useReviewAll() {
+  const refresh = useRefresh();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { action: "confirm" | "reject"; ids: string[] }) => api.post<{ ok: true; remaining: number }>("/review", body),
+    onSuccess: (_r, v) => {
+      const ids = new Set(v.ids);
+      qc.setQueryData<{ items: ReviewItem[] }>(["review"], (d) => (d ? { items: d.items.filter((i) => !ids.has(i.id)) } : d));
+      refresh(["review"]);
+    },
+  });
+}
+
 export function usePatchProject() {
   const refresh = useRefresh();
   return useMutation({
@@ -204,6 +232,17 @@ export function usePatchBullet() {
     onSuccess: (cv) => qc.setQueryData(["cv"], cv),
   });
 }
+export function useSetSectionTitle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ project, title }: { project: string; title: string }) => api.put<CV>("/cv/sections", { project, title }),
+    onSuccess: (cv) => qc.setQueryData(["cv"], cv),
+  });
+}
+export function useSuggestSectionTitles() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api.post<CV>("/cv/sections/suggest"), onSuccess: (cv) => qc.setQueryData(["cv"], cv) });
+}
 export function useSaveProfile() {
   const qc = useQueryClient();
   return useMutation({
@@ -231,5 +270,83 @@ export function useAnalyze() {
   return useMutation({ mutationFn: () => api.post<{ analyzed: number; pending: number }>("/analyze", {}), onSuccess: () => refresh() });
 }
 
+export const useWorklog = () => useQuery({ queryKey: ["worklog"], queryFn: () => api.get<{ entries: WorklogEntry[] }>("/worklog") });
+export const useWorklogEntry = (id: string | null) =>
+  useQuery({ queryKey: ["worklog", id], queryFn: () => api.get<WorklogDetail>(`/worklog/${id}`), enabled: !!id });
+
+/** Paste a report. Understanding it may take a while when an AI assistant reads it. */
+export function useSaveWorklog() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { text: string; date?: string }) => api.post<WorklogDetail>("/worklog", body),
+    onSuccess: (d) => {
+      qc.setQueryData(["worklog", d.id], d);
+      void qc.invalidateQueries({ queryKey: ["worklog"], exact: true });
+    },
+  });
+}
+export function usePatchWorklogItem(entryId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: WorklogPatch & { id: string }) => api.patch<WorklogItem>(`/worklog/items/${id}`, body),
+    onSuccess: (item) => {
+      qc.setQueryData<WorklogDetail>(["worklog", entryId], (d) => {
+        if (!d) return d;
+        const items = d.items.map((i) => (i.id === item.id ? item : i));
+        return { ...d, items, on_cv_count: items.filter((i) => i.on_cv && i.state !== "rejected").length };
+      });
+      void qc.invalidateQueries({ queryKey: ["worklog"], exact: true });
+    },
+  });
+}
+export function useDeleteWorklog() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del<{ ok: true }>(`/worklog/${id}`),
+    onSuccess: (_r, id) => {
+      qc.removeQueries({ queryKey: ["worklog", id] });
+      void qc.invalidateQueries({ queryKey: ["worklog"], exact: true });
+    },
+  });
+}
+
 export const isUnreachable = (e: unknown) => e instanceof UnreachableError;
 export type { QueryKey };
+
+export function useCalendar() {
+  return useQuery({ queryKey: ["calendar"], queryFn: () => api.get<CalendarResponse>("/calendar"), staleTime: 60_000 });
+}
+
+/** Without an answer: what the CV lacks for this posting. With one: saves it first, then asks again. */
+const recordQuery = { queryKey: ["job-record"], queryFn: () => api.get<CareerRecord>("/job/record") };
+export const useCareerRecord = () => useQuery(recordQuery);
+
+/** Prepares the CV in the browser; an answer is saved to the record first. */
+export function useJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ posting, answer: given }: { posting: string; answer?: { id: string; values: AnswerValues } }) => {
+      let record = await client.fetchQuery({ ...recordQuery, staleTime: 0 });
+      if (given) {
+        const { profile, event } = answer(record, given.id, given.values);
+        record = await api.put<CareerRecord>("/job/record", { profile, event: event ?? null });
+        client.setQueryData(recordQuery.queryKey, record);
+      }
+      return prepare(record, posting, currentLang(), given?.id);
+    },
+  });
+}
+
+export function useJobSearch(query: string, country: string) {
+  return useQuery({
+    queryKey: ["jobs", query, country],
+    queryFn: () => api.get<JobSearch>(`/jobs?${new URLSearchParams({ q: query, country, country_name: countryName(country, "en") })}`),
+    enabled: query.length > 0,
+    staleTime: 3_600_000,
+    retry: false,
+  });
+}
+
+export function useJobLink() {
+  return useMutation({ mutationFn: (url: string) => api.post<JobPosting>("/job/link", { url }) });
+}

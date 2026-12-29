@@ -19,7 +19,7 @@ from career.database.database import Database
 from career.database.models import Base
 
 EXPORT_TABLES = ["events", "sessions", "user_profile", "projects", "ai_analysis", "skills", "skill_scores",
-                 "achievements", "review_items", "cv_bullets"]
+                 "achievements", "review_items", "cv_bullets", "worklog_entries", "worklog_items"]
 
 
 def _rows(db: Database, table: str) -> list[dict[str, Any]]:

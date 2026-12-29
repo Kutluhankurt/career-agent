@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { useReview, useReviewItem, useSetStatus, useStatus, type ReviewBody } from "../api/hooks";
+import { useReview, useReviewAll, useReviewItem, useSetStatus, useStatus, type ReviewBody } from "../api/hooks";
 import type { ReviewItem } from "../api/types";
 import { useToast } from "../components/Toast";
-import { ErrorNote, Page, Skeleton } from "../components/ui";
+import { ErrorNote, Icons, Page, Skeleton } from "../components/ui";
 import { bumpMemory, flyToMemory } from "../lib/fly";
 import { confidenceLabel, plural, projectColor } from "../lib/format";
 
@@ -13,9 +13,10 @@ const EASE = [0.25, 1, 0.5, 1] as const;
 
 type Exit = "confirm" | "reject";
 interface Pending {
-  timer: number;
-  body: ReviewBody & { id: string };
+  ids: string[];
   accepted: boolean;
+  send: () => Promise<unknown>;
+  timer: number;
 }
 
 const isYes = (o: string) => /^yes/i.test(o);
@@ -107,14 +108,16 @@ export default function ReviewPage() {
   const send = useReviewItem();
   const sendRef = useRef(send.mutateAsync);
   sendRef.current = send.mutateAsync;
+  const sendAll = useReviewAll();
+  const sendAllRef = useRef(sendAll.mutateAsync);
+  sendAllRef.current = sendAll.mutateAsync;
   const setStatus = useSetStatus();
   const { show } = useToast();
   const navigate = useNavigate();
   const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
   const [added, setAdded] = useState(0);
   const [exit, setExit] = useState<Exit>("reject");
-  const pending = useRef(new Map<string, Pending>());
-  const lastId = useRef<string | null>(null);
+  const pending = useRef(new Set<Pending>());
   const topRef = useRef<HTMLElement | null>(null);
 
   const items = (q.data?.items ?? []).filter((i) => !handled.has(i.id));
@@ -123,74 +126,77 @@ export default function ReviewPage() {
 
   const adjustReview = useCallback((n: number) => setStatus((s) => ({ ...s, review_count: Math.max(0, s.review_count + n) })), [setStatus]);
 
-  const flush = useCallback((id: string) => {
-    const p = pending.current.get(id);
-    if (!p) return;
-    window.clearTimeout(p.timer);
-    pending.current.delete(id);
-    sendRef.current(p.body).catch(() => {
-      setHandled((h) => {
-        const n = new Set(h);
-        n.delete(id);
-        return n;
-      });
-      if (p.accepted) {
-        setAdded((a) => a - 1);
-        bumpMemory(-1);
-      }
-      adjustReview(1);
-      show("Couldn't save that. It's back in your queue.");
+  /** Puts items back in the queue, after an undo or a failed save. */
+  const restore = useCallback((p: Pending) => {
+    setHandled((h) => {
+      const n = new Set(h);
+      for (const id of p.ids) n.delete(id);
+      return n;
     });
-  }, [adjustReview, show]);
+    if (p.accepted) {
+      setAdded((a) => a - p.ids.length);
+      p.ids.forEach(() => bumpMemory(-1));
+    }
+    adjustReview(p.ids.length);
+  }, [adjustReview]);
 
   // Anything still waiting for its undo window is sent when leaving the page.
   useEffect(() => {
-    const map = pending.current;
+    const waiting = pending.current;
     return () => {
-      for (const id of [...map.keys()]) {
-        const p = map.get(id);
-        if (!p) continue;
+      for (const p of waiting) {
         window.clearTimeout(p.timer);
-        map.delete(id);
-        void sendRef.current(p.body).catch(() => undefined);
+        void p.send().catch(() => undefined);
       }
+      waiting.clear();
     };
   }, []);
+
+  /** Takes items off the queue now and saves them once the undo window has passed. */
+  const queue = useCallback(
+    (ids: string[], accepted: boolean, message: string, send: () => Promise<unknown>) => {
+      setExit(accepted ? "confirm" : "reject");
+      if (accepted) {
+        flyToMemory(topRef.current); // bumps Memory by one when it lands
+        ids.slice(1).forEach(() => bumpMemory());
+      }
+      const p: Pending = { ids, accepted, send, timer: 0 };
+      p.timer = window.setTimeout(() => {
+        pending.current.delete(p);
+        send().catch(() => {
+          restore(p);
+          show(ids.length > 1 ? "Couldn't save those. They're back in your queue." : "Couldn't save that. It's back in your queue.");
+        });
+      }, UNDO_MS);
+      pending.current.add(p);
+      setHandled((h) => new Set([...h, ...ids]));
+      if (accepted) setAdded((a) => a + ids.length);
+      adjustReview(-ids.length);
+      show(message, {
+        ms: UNDO_MS,
+        undo: () => {
+          if (!pending.current.delete(p)) return;
+          window.clearTimeout(p.timer);
+          restore(p);
+        },
+      });
+    },
+    [adjustReview, restore, show],
+  );
 
   const act = useCallback(
     (item: ReviewItem, body: ReviewBody) => {
       const accepted = body.action === "confirm" || body.action === "edit" || (body.action === "answer" && isYes(body.answer ?? ""));
-      setExit(accepted ? "confirm" : "reject");
-      if (accepted) flyToMemory(topRef.current);
-      const full = { id: item.id, ...body };
-      const timer = window.setTimeout(() => flush(item.id), UNDO_MS);
-      pending.current.set(item.id, { timer, body: full, accepted });
-      lastId.current = item.id;
-      setHandled((h) => new Set(h).add(item.id));
-      if (accepted) setAdded((a) => a + 1);
-      adjustReview(-1);
-      show(accepted ? "Added to Career Memory" : "Marked as not right", {
-        ms: UNDO_MS,
-        undo: () => {
-          const p = pending.current.get(item.id);
-          if (!p) return;
-          window.clearTimeout(p.timer);
-          pending.current.delete(item.id);
-          setHandled((h) => {
-            const n = new Set(h);
-            n.delete(item.id);
-            return n;
-          });
-          if (accepted) {
-            setAdded((a) => a - 1);
-            bumpMemory(-1);
-          }
-          adjustReview(1);
-        },
-      });
+      queue([item.id], accepted, accepted ? "Added to Career Memory" : "Marked as not right", () => sendRef.current({ id: item.id, ...body }));
     },
-    [adjustReview, flush, show],
+    [queue],
   );
+
+  const actAll = (action: "confirm" | "reject") => {
+    const ids = items.map((i) => i.id);
+    const n = plural(ids.length, "item");
+    queue(ids, action === "confirm", action === "confirm" ? `${n} added to Career Memory` : `${n} marked as not right`, () => sendAllRef.current({ action, ids }));
+  };
 
   // Keyboard: Y confirm / yes, N not right / no, E edit.
   useEffect(() => {
@@ -224,11 +230,20 @@ export default function ReviewPage() {
       {total > 0 && (
         <div className="rv-top in">
           <div className="dots" aria-hidden>
-            {Array.from({ length: Math.min(total, 20) }, (_, k) => (
-              <i key={k} className={k < doneCount ? "d" : k === doneCount ? "c" : ""} />
-            ))}
+            {(() => {
+              // past 20 items each dot stands for a share of the queue, so the row still fills up
+              const n = Math.min(total, 20);
+              const done = total > n ? Math.floor((doneCount / total) * n) : doneCount;
+              return Array.from({ length: n }, (_, k) => <i key={k} className={k < done ? "d" : k === done ? "c" : ""} />);
+            })()}
           </div>
           <span className="meta" aria-live="polite">{items.length ? `${items.length} left` : ""}</span>
+          {items.length > 1 && (
+            <div className="rv-all">
+              <button className="icon-btn yes" aria-label="Confirm all" title="Confirm all" onClick={() => actAll("confirm")}>{Icons.check}</button>
+              <button className="icon-btn no" aria-label="Reject all" title="Reject all" onClick={() => actAll("reject")}>{Icons.cross}</button>
+            </div>
+          )}
         </div>
       )}
 

@@ -7,6 +7,11 @@ import { useToast } from "../components/Toast";
 import { getTheme, setTheme, useCopy, type ThemeChoice } from "../lib/hooks";
 import { formatDuration } from "../lib/format";
 
+const AI_LABELS: Record<string, string> = {
+  "claude-code": "Claude Code", codex: "Codex", local: "Ollama", claude: "Claude API", openai: "OpenAI API", gemini: "Gemini API", none: "Rules only",
+};
+const API_KEY_PROVIDERS = ["claude", "openai", "gemini"];
+
 function Group({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
   return (
     <section className="sgroup in">
@@ -81,7 +86,8 @@ export default function SettingsPage() {
   const s = q.data;
   const update = (next: Settings) => save.mutate(next, { onError: (e) => show(errorMessage(e)) });
   const privacy = (k: keyof Settings["privacy"], v: boolean) => update({ ...s, privacy: { ...s.privacy, [k]: v } });
-  const provider = s.ai.provider === "none" ? "None" : s.ai.provider[0]?.toUpperCase() + s.ai.provider.slice(1);
+  const provider = AI_LABELS[s.ai.provider] ?? s.ai.provider;
+  const usesKey = API_KEY_PROVIDERS.includes(s.ai.provider);
 
   return (
     <Page eyebrow="Settings" title="Settings." lede="Everything stays on this computer. Change what is recorded, any time.">
@@ -104,11 +110,11 @@ export default function SettingsPage() {
         <Row label="Skipped apps" hint={s.collector.excluded_apps.length ? s.collector.excluded_apps.join(", ") : "None"} />
       </Group>
 
-      <Group title="AI" footer="Keys are never typed here. They are stored in your system keychain from the terminal.">
+      <Group title="AI" footer={usesKey ? "Keys are never typed here. They are stored in your system keychain from the terminal." : "AI on this computer is used before any API key. Change it from the terminal."}>
         <Row label="Provider" hint={status && !status.ai.available && s.ai.provider !== "none" ? "Offline right now. Collection continues." : undefined}><span className="val">{provider}</span></Row>
         <Row label="Model"><span className="val">{s.ai.model || "Default"}</span></Row>
-        <Row label="Key"><span className="val" style={{ color: s.ai.key_configured ? "var(--green)" : "var(--muted)" }}>{s.ai.key_configured ? "Key configured" : "No key set"}</span></Row>
-        <Row label="Set or change the key"><Cmd cmd="career config ai" /></Row>
+        {usesKey && <Row label="Key"><span className="val" style={{ color: s.ai.key_configured ? "var(--green)" : "var(--muted)" }}>{s.ai.key_configured ? "Key configured" : "No key set"}</span></Row>}
+        <Row label="Change the AI"><Cmd cmd="career config ai" /></Row>
         <Row label="Analyze every" hint="How often new sessions are sent for understanding.">
           <Stepper label="analysis interval" value={s.ai.analysis_interval} step={300} min={300} max={7200} onChange={(v) => update({ ...s, ai: { ...s.ai, analysis_interval: v } })} />
         </Row>
